@@ -695,6 +695,22 @@ export default function App() {
     document.title = 'Presupuestador de Honorarios de Arquitectura';
   }, []);
 
+  // Restaurar sesión guardada si el usuario dejó tildado "Mantener sesión iniciada"
+  useEffect(() => {
+    if (!authReady || currentAccount) return;
+    try {
+      const raw = localStorage.getItem('hon_saved_session_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed?.account?.id) {
+          setCurrentAccount(parsed.account);
+          setIsAdminSession(Boolean(parsed.isAdmin));
+          if (parsed.isAdmin) setVistaAdminOpen(true);
+        }
+      }
+    } catch {}
+  }, [authReady]);
+
   const obtenerNombreArchivoPdf = (incrementarVersion = false) => {
     const numLimpio = String(numeroPresupuesto || '00000')
       .trim()
@@ -1978,6 +1994,9 @@ export default function App() {
             <button
               type="button"
               onClick={() => {
+                try {
+                  localStorage.removeItem('hon_saved_session_v1');
+                } catch {}
                 setCurrentAccount(null);
                 setIsAdminSession(false);
               }}
@@ -2187,80 +2206,80 @@ export default function App() {
           <>
             {/* BLOQUE 1: DATOS CLIENTE Y DATOS PARA PRESUPUESTO PDF */}
             <section className="bg-white rounded-xl border border-neutral-200 p-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
-              <div className="text-[11px] font-bold uppercase tracking-[0.06em] text-neutral-800">
-                Datos del Cliente / Obra
-              </div>
-              <div className="grid grid-cols-12 items-center gap-2">
-                <label className="col-span-4 font-semibold text-neutral-700">Nombre Cliente</label>
-                <input
-                  value={cliente.nombre}
-                  onChange={(e) => setCliente({ ...cliente, nombre: e.target.value })}
-                  placeholder="Nombre del cliente"
-                  className="col-span-8 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 font-medium text-neutral-950 placeholder:text-neutral-400 focus:outline-none focus:border-neutral-900"
-                />
-              </div>
-              <div className="grid grid-cols-12 items-center gap-2">
-                <label className="col-span-4 font-semibold text-neutral-700">Ubicación</label>
-                <input
-                  value={cliente.ubicacion}
-                  onChange={(e) => setCliente({ ...cliente, ubicacion: e.target.value })}
-                  placeholder="Dirección de la obra / inmueble"
-                  className="col-span-8 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-neutral-950 placeholder:text-neutral-400 focus:outline-none focus:border-neutral-900"
-                />
-              </div>
-              <div className="grid grid-cols-12 items-center gap-2">
-                <label className="col-span-4 font-semibold text-neutral-700">Padrón / N° Pres.</label>
-                <input
-                  value={cliente.padron}
-                  onChange={(e) => setCliente({ ...cliente, padron: e.target.value })}
-                  placeholder="N° Padrón"
-                  className="col-span-4 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-neutral-950 placeholder:text-neutral-400 focus:outline-none focus:border-neutral-900"
-                />
-                <input
-                  value={numeroPresupuesto}
-                  onChange={(e) => setNumeroPresupuesto(e.target.value)}
-                  placeholder="N° Presupuesto"
-                  className="col-span-4 rounded-lg border border-neutral-300 bg-neutral-50 px-3 py-1.5 font-mono font-medium text-neutral-800 focus:outline-none focus:border-neutral-900 focus:bg-white"
-                />
-              </div>
-            </div>
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 text-xs">
+                <div className="lg:col-span-6 space-y-2.5">
+                  <div className="text-[11px] font-bold uppercase tracking-[0.06em] text-neutral-800">
+                    Datos del Cliente / Obra
+                  </div>
+                  <div className="grid grid-cols-12 items-center gap-2">
+                    <label className="col-span-4 font-semibold text-neutral-700">Nombre Cliente</label>
+                    <input
+                      value={cliente.nombre}
+                      onChange={(e) => setCliente({ ...cliente, nombre: e.target.value })}
+                      placeholder="Nombre del cliente"
+                      className="col-span-8 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 font-medium text-neutral-950 placeholder:text-neutral-400 focus:outline-none focus:border-neutral-900"
+                    />
+                  </div>
+                  <div className="grid grid-cols-12 items-center gap-2">
+                    <label className="col-span-4 font-semibold text-neutral-700">Ubicación</label>
+                    <input
+                      value={cliente.ubicacion}
+                      onChange={(e) => setCliente({ ...cliente, ubicacion: e.target.value })}
+                      placeholder="Dirección de la obra / inmueble"
+                      className="col-span-8 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-neutral-950 placeholder:text-neutral-400 focus:outline-none focus:border-neutral-900"
+                    />
+                  </div>
+                  <div className="grid grid-cols-12 items-center gap-2">
+                    <label className="col-span-4 font-semibold text-neutral-700">Padrón / N° Pres.</label>
+                    <input
+                      value={cliente.padron}
+                      onChange={(e) => setCliente({ ...cliente, padron: e.target.value })}
+                      placeholder="N° Padrón"
+                      className="col-span-4 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-neutral-950 placeholder:text-neutral-400 focus:outline-none focus:border-neutral-900"
+                    />
+                    <input
+                      value={numeroPresupuesto}
+                      onChange={(e) => setNumeroPresupuesto(e.target.value)}
+                      placeholder="N° Presupuesto"
+                      className="col-span-4 rounded-lg border border-neutral-300 bg-neutral-50 px-3 py-1.5 font-mono font-medium text-neutral-800 focus:outline-none focus:border-neutral-900 focus:bg-white"
+                    />
+                  </div>
+                </div>
 
-            <div className="lg:col-span-6 space-y-2.5 lg:border-l lg:border-neutral-200 lg:pl-6">
-              <div className="text-[11px] font-bold uppercase tracking-[0.06em] text-neutral-800">
-                Para presupuesto PDF
+                <div className="lg:col-span-6 space-y-2.5 lg:border-l lg:border-neutral-200 lg:pl-6">
+                  <div className="text-[11px] font-bold uppercase tracking-[0.06em] text-neutral-800">
+                    Para presupuesto PDF
+                  </div>
+                  <div className="grid grid-cols-12 items-center gap-2">
+                    <label className="col-span-4 font-semibold text-neutral-700">Nombre</label>
+                    <input
+                      value={estudio.arquitectoFirma}
+                      onChange={(e) => actualizarPerfilEstudio({ arquitectoFirma: e.target.value })}
+                      placeholder="Nombre del profesional o estudio"
+                      className="col-span-8 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 font-medium text-neutral-950 placeholder:text-neutral-400 focus:outline-none focus:border-neutral-900"
+                    />
+                  </div>
+                  <div className="grid grid-cols-12 items-center gap-2">
+                    <label className="col-span-4 font-semibold text-neutral-700">Cuenta Banco</label>
+                    <input
+                      value={estudio.cuentaBanco}
+                      onChange={(e) => actualizarPerfilEstudio({ cuentaBanco: e.target.value })}
+                      placeholder="Ej: BROU CA 000000000-00000"
+                      className="col-span-8 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-neutral-950 placeholder:text-neutral-400 focus:outline-none focus:border-neutral-900"
+                    />
+                  </div>
+                  <div className="grid grid-cols-12 items-center gap-2">
+                    <label className="col-span-4 font-semibold text-neutral-700">WhatsApp</label>
+                    <input
+                      value={estudio.whatsapp}
+                      onChange={(e) => actualizarPerfilEstudio({ whatsapp: e.target.value })}
+                      placeholder="Ej: 099 000 000"
+                      className="col-span-8 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-neutral-950 placeholder:text-neutral-400 focus:outline-none focus:border-neutral-900"
+                    />
+                  </div>
+                </div>
               </div>
-              <div className="grid grid-cols-12 items-center gap-2">
-                <label className="col-span-4 font-semibold text-neutral-700">Nombre</label>
-                <input
-                  value={estudio.arquitectoFirma}
-                  onChange={(e) => actualizarPerfilEstudio({ arquitectoFirma: e.target.value })}
-                  placeholder="Nombre del profesional o estudio"
-                  className="col-span-8 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 font-medium text-neutral-950 placeholder:text-neutral-400 focus:outline-none focus:border-neutral-900"
-                />
-              </div>
-              <div className="grid grid-cols-12 items-center gap-2">
-                <label className="col-span-4 font-semibold text-neutral-700">Cuenta Banco</label>
-                <input
-                  value={estudio.cuentaBanco}
-                  onChange={(e) => actualizarPerfilEstudio({ cuentaBanco: e.target.value })}
-                  placeholder="Ej: BROU CA 000000000-00000"
-                  className="col-span-8 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-neutral-950 placeholder:text-neutral-400 focus:outline-none focus:border-neutral-900"
-                />
-              </div>
-              <div className="grid grid-cols-12 items-center gap-2">
-                <label className="col-span-4 font-semibold text-neutral-700">WhatsApp</label>
-                <input
-                  value={estudio.whatsapp}
-                  onChange={(e) => actualizarPerfilEstudio({ whatsapp: e.target.value })}
-                  placeholder="Ej: 099 000 000"
-                  className="col-span-8 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-neutral-950 placeholder:text-neutral-400 focus:outline-none focus:border-neutral-900"
-                />
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* BLOQUE 2: INGRESAR PRESUPUESTO Y TABLA DE RUBROS COTIZADOS */}
+            </section>
         <section className="bg-white rounded-xl border border-neutral-200 p-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)] space-y-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="text-[11px] font-bold uppercase tracking-[0.06em] text-neutral-800">
@@ -4336,30 +4355,39 @@ export default function App() {
               </button>
               <div className="divide-y border rounded-xl max-h-96 overflow-y-auto">
                 {propuestasCloud.map((p) => (
-                      {p.cliente?.nombre || 'Sin cliente'} — N° {p.numeroPresupuesto}
+                  <div
+                    key={p.id}
+                    className={`p-3 flex items-center justify-between gap-2 ${
+                      p.id === activePropId ? 'bg-neutral-50' : ''
+                    }`}
+                  >
+                    <div>
+                      <div className="font-bold text-slate-900">
+                        {p.cliente?.nombre || 'Sin cliente'} — N° {p.numeroPresupuesto}
+                      </div>
+                      <div className="text-slate-500">
+                        {p.cliente?.ubicacion || 'Sin ubicación'} · {(p.itemsCotizados || []).length} rubros · {p.fechaPresupuesto}
+                      </div>
                     </div>
-                    <div className="text-slate-500">
-                      {p.cliente?.ubicacion || 'Sin ubicación'} · {(p.itemsCotizados || []).length} rubros · {p.fechaPresupuesto}
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          cargarPropuestaEnMemoria(p);
+                          setModalMisPropuestasOpen(false);
+                        }}
+                        className="px-3 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-900 font-bold"
+                      >
+                        Abrir
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => eliminarPropuesta(p.id)}
+                        className="p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 rounded-lg"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
                     </div>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        cargarPropuestaEnMemoria(p);
-                        setModalMisPropuestasOpen(false);
-                      }}
-                      className="px-3 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-900 font-bold"
-                    >
-                      Abrir
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => eliminarPropuesta(p.id)}
-                      className="p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 rounded-lg"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
                   </div>
                 ))}
               </div>
@@ -4387,9 +4415,31 @@ export default function App() {
 function AuthPortalHonorarios({ fbUser, registeredUsers, claveMaestra, onRegisterLocal, onLoginSuccess }) {
   const [registro, setRegistro] = useState(false);
   const [nombre, setNombre] = useState('');
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(() => {
+    try {
+      return localStorage.getItem('hon_last_user_v1') || '';
+    } catch {
+      return '';
+    }
+  });
   const [password, setPassword] = useState('');
+  const [recordarSesion, setRecordarSesion] = useState(true);
   const [err, setErr] = useState('');
+
+  const finalizarIngreso = (cuenta, esAdmin) => {
+    try {
+      localStorage.setItem('hon_last_user_v1', email.trim());
+      if (recordarSesion) {
+        localStorage.setItem(
+          'hon_saved_session_v1',
+          JSON.stringify({ account: cuenta, isAdmin: Boolean(esAdmin) })
+        );
+      } else {
+        localStorage.removeItem('hon_saved_session_v1');
+      }
+    } catch {}
+    onLoginSuccess(cuenta, esAdmin);
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -4407,7 +4457,7 @@ function AuthPortalHonorarios({ fbUser, registeredUsers, claveMaestra, onRegiste
         setErr('Contraseña incorrecta.');
         return;
       }
-      onLoginSuccess(
+      finalizarIngreso(
         {
           id: 'acc_admin_hon',
           nombre: 'Dirección del Estudio',
@@ -4440,7 +4490,7 @@ function AuthPortalHonorarios({ fbUser, registeredUsers, claveMaestra, onRegiste
         } catch {}
       }
       onRegisterLocal(nueva);
-      onLoginSuccess(nueva, false);
+      finalizarIngreso(nueva, false);
     } else {
       if (!existe) {
         setErr('Cuenta no encontrada. Seleccioná "Crear cuenta" para registrarte.');
@@ -4450,7 +4500,7 @@ function AuthPortalHonorarios({ fbUser, registeredUsers, claveMaestra, onRegiste
         setErr('Contraseña incorrecta.');
         return;
       }
-      onLoginSuccess(existe, false);
+      finalizarIngreso(existe, false);
     }
   };
 
@@ -4494,10 +4544,12 @@ function AuthPortalHonorarios({ fbUser, registeredUsers, claveMaestra, onRegiste
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-3">
+        <form onSubmit={handleSubmit} autoComplete="on" className="space-y-3">
           {registro && (
             <input
               type="text"
+              name="organization"
+              autoComplete="organization"
               placeholder="Nombre o Estudio de Arquitectura"
               value={nombre}
               onChange={(e) => setNombre(e.target.value)}
@@ -4506,6 +4558,8 @@ function AuthPortalHonorarios({ fbUser, registeredUsers, claveMaestra, onRegiste
           )}
           <input
             type="text"
+            name="username"
+            autoComplete="username"
             placeholder="Usuario"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
@@ -4513,11 +4567,22 @@ function AuthPortalHonorarios({ fbUser, registeredUsers, claveMaestra, onRegiste
           />
           <input
             type="password"
+            name="password"
+            autoComplete={registro ? 'new-password' : 'current-password'}
             placeholder="Contraseña"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:border-slate-900"
           />
+          <label className="flex items-center gap-2 text-xs text-slate-600 cursor-pointer select-none pt-0.5">
+            <input
+              type="checkbox"
+              checked={recordarSesion}
+              onChange={(e) => setRecordarSesion(e.target.checked)}
+              className="rounded accent-slate-950"
+            />
+            <span>Mantener sesión iniciada en este equipo</span>
+          </label>
           {err && (
             <div className="text-xs text-slate-800 bg-slate-100 border border-slate-300 rounded-xl px-3 py-2 font-semibold">
               {err}
