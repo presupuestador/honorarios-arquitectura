@@ -664,6 +664,7 @@ export default function App() {
   const [modalEditarDescripOpen, setModalEditarDescripOpen] = useState(false);
   const [modalMisPropuestasOpen, setModalMisPropuestasOpen] = useState(false);
   const [modalEditarItem, setModalEditarItem] = useState(null);
+  const [filtroMatrizAdmin, setFiltroMatrizAdmin] = useState('');
   const [nuevoRubroForm, setNuevoRubroForm] = useState({
     nombre: '',
     rubroBaseId: '',
@@ -688,6 +689,57 @@ export default function App() {
   const mostrarToast = (msg, tipo = 'ok') => {
     setToast({ msg, tipo });
     setTimeout(() => setToast(null), 3400);
+  };
+
+  useEffect(() => {
+    document.title = 'Presupuestador de Honorarios de Arquitectura';
+  }, []);
+
+  const obtenerNombreArchivoPdf = (incrementarVersion = false) => {
+    const numLimpio = String(numeroPresupuesto || '00000')
+      .trim()
+      .replace(/[^a-zA-Z0-9-]/g, '');
+    const titularRaw = String(cliente.nombre || 'SIN_TITULAR').trim();
+    const titularLimpio = titularRaw
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toUpperCase()
+      .replace(/[^A-Z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '') || 'SIN_TITULAR';
+
+    const claveTitular = normalizarTexto(titularRaw || 'sin_titular');
+    let mapaVersiones = {};
+    try {
+      mapaVersiones = JSON.parse(localStorage.getItem('hon_pdf_versions_v1') || '{}') || {};
+    } catch {
+      mapaVersiones = {};
+    }
+
+    const versionActual = Number(mapaVersiones[claveTitular]) || 0;
+    const versionUsar = incrementarVersion ? versionActual + 1 : Math.max(1, versionActual + 1);
+
+    if (incrementarVersion) {
+      mapaVersiones[claveTitular] = versionUsar;
+      try {
+        localStorage.setItem('hon_pdf_versions_v1', JSON.stringify(mapaVersiones));
+      } catch {}
+    }
+
+    const vStr = `V${String(versionUsar).padStart(2, '0')}`;
+    return `Presu N° ${numLimpio}_${titularLimpio}_${vStr}`;
+  };
+
+  const ejecutarImpresionPdf = () => {
+    const nombreArchivo = obtenerNombreArchivoPdf(true);
+    const tituloPrevio = document.title;
+    document.title = nombreArchivo;
+    setModalEditarDescripOpen(false);
+    setTimeout(() => {
+      window.print();
+      setTimeout(() => {
+        document.title = tituloPrevio || 'Presupuestador de Honorarios de Arquitectura';
+      }, 1500);
+    }, 120);
   };
 
   // ============================================================================
@@ -1240,18 +1292,39 @@ export default function App() {
 
   // Generador automático de la Sección 4
   const borradorAutoSeccion4 = useMemo(() => {
-    const tieneObra = itemsCalculados.some(
-      (x) => x.rubro?.categoria === 'OBRA' || x.rubro?.categoria === 'REFORMA' || x.rubro?.divide4Etapas
-    );
-    const tieneDNB = itemsCalculados.some((x) => x.rubro?.categoria === 'HABILITACION BOMBEROS');
-    const tieneRegu = itemsCalculados.some((x) => x.rubro?.categoria === 'REGULARIZACION');
-    const tieneHF = itemsCalculados.some((x) => x.rubro?.categoria === 'HABILITACION FUNCIONAMIENTO');
-    const tieneBPS = itemsCalculados.some(
-      (x) => x.rubro?.categoria === 'TRAMITE' && normalizarTexto(x.rubro?.nombre).includes('bps')
-    );
-    const tieneTram = itemsCalculados.some(
-      (x) => x.rubro?.categoria === 'TRAMITE' && !normalizarTexto(x.rubro?.nombre).includes('bps')
-    );
+    const clasificarRubro = (it) => {
+      const cat = normalizarTexto(it?.rubro?.categoria);
+      const nom = normalizarTexto(it?.rubro?.nombre);
+      const esObra =
+        Boolean(it?.rubro?.divide4Etapas) || cat.includes('obra') || cat.includes('reforma');
+      const esDNB =
+        cat.includes('bombero') ||
+        cat.includes('dnb') ||
+        nom.includes('bombero') ||
+        nom.includes('dnb') ||
+        nom.includes('incombustibilidad');
+      const esRegu = !esObra && !esDNB && (cat.includes('regulariz') || nom.includes('regulariz'));
+      const esHF =
+        !esObra &&
+        !esDNB &&
+        (cat.includes('funcionamiento') ||
+          cat.includes('comercial') ||
+          nom.includes('habilitacion comercial') ||
+          nom.includes('habilitacion funcionamiento') ||
+          nom.includes('inac') ||
+          nom.includes('msp'));
+      const esBPS = !esObra && !esDNB && (cat.includes('bps') || nom.includes('bps'));
+      const esTram = !esObra && !esDNB && !esRegu && !esHF && !esBPS;
+      return { esObra, esDNB, esRegu, esHF, esBPS, esTram };
+    };
+
+    const flags = itemsCalculados.map(clasificarRubro);
+    const tieneObra = flags.some((f) => f.esObra);
+    const tieneDNB = flags.some((f) => f.esDNB);
+    const tieneRegu = flags.some((f) => f.esRegu);
+    const tieneHF = flags.some((f) => f.esHF);
+    const tieneBPS = flags.some((f) => f.esBPS);
+    const tieneTram = flags.some((f) => f.esTram);
 
     const costoTot = totalesHonorarios.montoEstimadoObraUSD;
     const pctRel = (k, def) => {
@@ -1371,6 +1444,7 @@ export default function App() {
         descExtra
       }
     ]);
+    setTextoSeccion4Personalizado('');
 
     if (rubroElegidoObj.divide4Etapas && sup > 0) {
       setGastos((prev) => ({
@@ -1460,19 +1534,50 @@ export default function App() {
 
   const guardarAjusteRubroMatriz = async () => {
     if (!modalEditarRubroMatriz) return;
-    const { rubroId, nombre, esObra, minUI, unitUI, costoObraUsdM2, pctHonObra, oficialRef } =
-      modalEditarRubroMatriz;
+    const {
+      rubroId,
+      nombre,
+      categoria,
+      esObra,
+      minUI,
+      unitUI,
+      costoObraUsdM2,
+      pctHonObra,
+      pAnte,
+      pPerm,
+      pEjec,
+      pDir,
+      oficialRef
+    } = modalEditarRubroMatriz;
+
+    const esObraFinal =
+      categoria === 'OBRA' || categoria === 'REFORMA' || (!categoria && Boolean(esObra));
     const valoresNuevos = {
+      ...(isAdminSession && nombre ? { nombre: nombre.trim() } : {}),
+      ...(isAdminSession && categoria
+        ? { categoria, divide4Etapas: esObraFinal }
+        : {}),
       minUI: parseNum(minUI),
-      ...(esObra
-        ? { costoObraUsdM2: parseNum(costoObraUsdM2), pctHonObra: parseNum(pctHonObra) }
+      ...(esObraFinal
+        ? {
+            costoObraUsdM2: parseNum(costoObraUsdM2),
+            pctHonObra: parseNum(pctHonObra),
+            ...(isAdminSession
+              ? {
+                  pAnte: parseNum(pAnte),
+                  pPerm: parseNum(pPerm),
+                  pEjec: parseNum(pEjec),
+                  pDir: parseNum(pDir)
+                }
+              : {})
+          }
         : { unitUI: parseNum(unitUI) })
     };
 
     if (isAdminSession) {
       const next = rubrosCatalogo.map((r) => (r.id === rubroId ? { ...r, ...valoresNuevos } : r));
       await guardarCatalogoEnNube(next);
-      mostrarToast(`Rubro "${nombre}" actualizado oficialmente para todos`);
+      mostrarToast(`Rubro "${valoresNuevos.nombre || nombre}" actualizado oficialmente para todos`);
     } else {
       const nextOv = { ...overridesRubrosUsuario, [rubroId]: valoresNuevos };
       setOverridesRubrosUsuario(nextOv);
@@ -1682,6 +1787,7 @@ export default function App() {
         onLoginSuccess={(acc, isAdm) => {
           setCurrentAccount(acc);
           setIsAdminSession(Boolean(isAdm));
+          if (isAdm) setVistaAdminOpen(true);
           mostrarToast(isAdm ? 'Sesión Administrador activa' : `Bienvenido, ${acc.nombre}`);
         }}
       />
@@ -1845,7 +1951,7 @@ export default function App() {
                 }`}
               >
                 <ShieldCheck className="w-3.5 h-3.5" />
-                <span>Autorizaciones ({propuestasPendientesCount})</span>
+                <span>Matriz / Admin ({propuestasPendientesCount})</span>
               </button>
             )}
             <button
@@ -1876,17 +1982,28 @@ export default function App() {
       ==================================================================== */}
       <main className="max-w-7xl mx-auto px-5 py-5 space-y-4 print:hidden">
         {isAdminSession && vistaAdminOpen && (
-          <section className="bg-white border border-neutral-900 rounded-xl p-4 space-y-3 shadow-sm text-xs">
+          <section className="bg-white border border-neutral-900 rounded-xl p-4 space-y-4 shadow-sm text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-200 pb-2.5">
               <div>
                 <h2 className="font-semibold text-sm text-neutral-900">
-                  Panel de Autorización de Rubros y Tarifas — Matriz Nube
+                  Panel de Administración — Matriz Oficial y Autorizaciones
                 </h2>
-                <p className="text-[11px] text-neutral-500">
-                  Los rubros nuevos o modificados por arquitectos quedan privados con marca <strong>(*)</strong> hasta que los oficialices aquí para todos.
+                <p className="text-[11px] text-neutral-600">
+                  Hacé <strong>doble clic</strong> sobre cualquier rubro de la matriz para editarlo. Los cambios enviados por usuarios aparecen arriba para oficializar.
                 </p>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNuevoRubroForm((p) => ({ ...p, nombre: '', rubroBaseId: '' }));
+                    setModalNuevoRubroOpen(true);
+                  }}
+                  className="px-3 py-1.5 rounded-lg border border-neutral-900 bg-white hover:bg-neutral-100 text-neutral-950 font-semibold inline-flex items-center gap-1"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Nuevo Rubro</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => excelInputRef.current?.click()}
@@ -1905,64 +2022,158 @@ export default function App() {
               </div>
             </div>
 
-            {propuestasMatriz.filter((p) => p.status === 'PENDIENTE').length === 0 ? (
-              <div className="text-neutral-400 py-2">
-                No hay cambios ni rubros nuevos pendientes de autorización.
-              </div>
-            ) : (
-              <div className="divide-y divide-neutral-200 bg-neutral-50/70 rounded-lg border border-neutral-200">
-                {propuestasMatriz
-                  .filter((p) => p.status === 'PENDIENTE')
-                  .map((prop) => (
-                    <div key={prop.id} className="p-3 flex flex-wrap items-center justify-between gap-3">
-                      <div className="space-y-0.5">
-                        <div className="font-semibold text-neutral-900">
-                          <span className="px-1.5 py-0.5 rounded bg-neutral-900 text-white text-[10px] mr-1.5">
-                            {prop.tipo === 'NUEVO' ? 'RUBRO NUEVO' : 'AJUSTE TARIFA'}
-                          </span>
-                          {prop.nombreRubro}
-                        </div>
-                        <div className="text-neutral-500">
-                          Enviado por: <strong className="text-neutral-800">{prop.arquitecto}</strong> ({prop.email})
-                        </div>
-                        {prop.tipo === 'AJUSTE' && prop.valoresNuevos && (
-                          <div className="text-[11px] text-neutral-700 tabular-nums">
-                            Propuesto: Mín. <strong>{fmtNum(prop.valoresNuevos.minUI)} U.I.</strong>
-                            {prop.esObra
-                              ? ` · Obra ${fmtNum(prop.valoresNuevos.costoObraUsdM2)} USD/m² · Hon. ${fmtPct(prop.valoresNuevos.pctHonObra)}`
-                              : ` · Unit. ${fmtNum(prop.valoresNuevos.unitUI, 1)} U.I./m²`}
-                            {prop.valoresOficiales && (
-                              <span className="text-neutral-400 ml-2">
-                                (Oficial: Mín. {fmtNum(prop.valoresOficiales.minUI)} U.I.
-                                {prop.esObra
-                                  ? ` · ${fmtNum(prop.valoresOficiales.costoObraUsdM2)} USD/m² · ${fmtPct(prop.valoresOficiales.pctHonObra)}`
-                                  : ` · ${fmtNum(prop.valoresOficiales.unitUI, 1)} U.I./m²`}
-                                )
-                              </span>
-                            )}
+            {propuestasMatriz.filter((p) => p.status === 'PENDIENTE').length > 0 && (
+              <div className="space-y-2">
+                <div className="text-[11px] font-bold uppercase tracking-[0.05em] text-neutral-700">
+                  Pendientes de Autorización ({propuestasPendientesCount})
+                </div>
+                <div className="divide-y divide-neutral-200 bg-neutral-50/70 rounded-lg border border-neutral-200">
+                  {propuestasMatriz
+                    .filter((p) => p.status === 'PENDIENTE')
+                    .map((prop) => (
+                      <div key={prop.id} className="p-3 flex flex-wrap items-center justify-between gap-3">
+                        <div className="space-y-0.5">
+                          <div className="font-semibold text-neutral-900">
+                            <span className="px-1.5 py-0.5 rounded bg-neutral-900 text-white text-[10px] mr-1.5">
+                              {prop.tipo === 'NUEVO' ? 'RUBRO NUEVO' : 'AJUSTE TARIFA'}
+                            </span>
+                            {prop.nombreRubro}
                           </div>
-                        )}
+                          <div className="text-neutral-500">
+                            Enviado por: <strong className="text-neutral-800">{prop.arquitecto}</strong> ({prop.email})
+                          </div>
+                          {prop.tipo === 'AJUSTE' && prop.valoresNuevos && (
+                            <div className="text-[11px] text-neutral-700 tabular-nums">
+                              Propuesto: Mín. <strong>{fmtNum(prop.valoresNuevos.minUI)} U.I.</strong>
+                              {prop.esObra
+                                ? ` · Obra ${fmtNum(prop.valoresNuevos.costoObraUsdM2)} USD/m² · Hon. ${fmtPct(prop.valoresNuevos.pctHonObra)}`
+                                : ` · Unit. ${fmtNum(prop.valoresNuevos.unitUI, 1)} U.I./m²`}
+                              {prop.valoresOficiales && (
+                                <span className="text-neutral-400 ml-2">
+                                  (Oficial: Mín. {fmtNum(prop.valoresOficiales.minUI)} U.I.
+                                  {prop.esObra
+                                    ? ` · ${fmtNum(prop.valoresOficiales.costoObraUsdM2)} USD/m² · ${fmtPct(prop.valoresOficiales.pctHonObra)}`
+                                    : ` · ${fmtNum(prop.valoresOficiales.unitUI, 1)} U.I./m²`}
+                                  )
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => aprobarPropuestaMatrizAdmin(prop)}
+                            className="px-3 py-1.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 text-white font-medium"
+                          >
+                            Oficializar para todos
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => mantenerPrivadoPropuestaAdmin(prop)}
+                            className="px-3 py-1.5 rounded-lg border border-neutral-200 bg-white text-neutral-700 font-medium hover:bg-neutral-50"
+                          >
+                            Dejar solo al usuario
+                          </button>
+                        </div>
                       </div>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => aprobarPropuestaMatrizAdmin(prop)}
-                          className="px-3 py-1.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 text-white font-medium"
-                        >
-                          Oficializar para todos
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => mantenerPrivadoPropuestaAdmin(prop)}
-                          className="px-3 py-1.5 rounded-lg border border-neutral-200 bg-white text-neutral-700 font-medium hover:bg-neutral-50"
-                        >
-                          Dejar solo al usuario
-                        </button>
-                      </div>
-                    </div>
-                  ))}
+                    ))}
+                </div>
               </div>
             )}
+
+            {/* MATRIZ OFICIAL COMPLETA (DOBLE CLIC PARA EDITAR RUBRO) */}
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-[11px] font-bold uppercase tracking-[0.05em] text-neutral-800">
+                  Matriz Oficial de Rubros ({rubrosCatalogo.length}) — Doble clic para editar
+                </div>
+                <div className="relative w-full sm:w-72">
+                  <Search className="w-3.5 h-3.5 text-neutral-500 absolute left-2.5 top-2" />
+                  <input
+                    value={filtroMatrizAdmin}
+                    onChange={(e) => setFiltroMatrizAdmin(e.target.value)}
+                    placeholder="Filtrar rubro en la matriz..."
+                    className="w-full pl-8 pr-3 py-1 rounded-lg border border-neutral-300 text-xs focus:outline-none focus:border-neutral-900"
+                  />
+                </div>
+              </div>
+
+              <div className="overflow-auto max-h-80 border border-neutral-200 rounded-lg">
+                <table className="w-full text-xs">
+                  <thead className="bg-neutral-100 text-neutral-700 text-[10px] uppercase tracking-[0.05em] border-b border-neutral-200 sticky top-0">
+                    <tr>
+                      <th className="px-3 py-2 text-left font-bold">Rubro (doble clic para editar)</th>
+                      <th className="px-2 py-2 text-left font-bold w-40">Categoría</th>
+                      <th className="px-2 py-2 text-right font-bold w-24">Mínimo</th>
+                      <th className="px-2 py-2 text-right font-bold w-28">Unit. / Obra</th>
+                      <th className="px-2 py-2 text-right font-bold w-20">% Hon.</th>
+                      <th className="px-2 py-2 text-center font-bold w-32">Etapas (A/P/E/D)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-neutral-100 tabular-nums">
+                    {rubrosCatalogo
+                      .filter((r) => {
+                        const q = normalizarTexto(filtroMatrizAdmin);
+                        if (!q) return true;
+                        return q
+                          .split(/\s+/)
+                          .filter(Boolean)
+                          .every((w) => normalizarTexto(`${r.nombre} ${r.categoria}`).includes(w));
+                      })
+                      .map((r) => {
+                        const esObraRow = Boolean(
+                          r.divide4Etapas || r.categoria === 'OBRA' || r.categoria === 'REFORMA'
+                        );
+                        return (
+                          <tr
+                            key={r.id}
+                            onDoubleClick={() =>
+                              setModalEditarRubroMatriz({
+                                rubroId: r.id,
+                                nombre: r.nombre,
+                                categoria: r.categoria || (esObraRow ? 'OBRA' : 'TRAMITE'),
+                                esObra: esObraRow,
+                                minUI: r.minUI,
+                                unitUI: r.unitUI,
+                                costoObraUsdM2: r.costoObraUsdM2,
+                                pctHonObra: r.pctHonObra,
+                                pAnte: r.pAnte || 15,
+                                pPerm: r.pPerm || 25,
+                                pEjec: r.pEjec || 25,
+                                pDir: r.pDir || 35,
+                                esAjustadoLocal: false,
+                                oficialRef: r
+                              })
+                            }
+                            title="Doble clic para editar este rubro en la matriz oficial"
+                            className="hover:bg-neutral-100/80 cursor-pointer transition-colors"
+                          >
+                            <td className="px-3 py-2 font-semibold text-neutral-950">{r.nombre}</td>
+                            <td className="px-2 py-2 text-neutral-700 text-[11px]">{r.categoria}</td>
+                            <td className="px-2 py-2 text-right font-medium text-neutral-900">
+                              {fmtNum(r.minUI)} U.I.
+                            </td>
+                            <td className="px-2 py-2 text-right font-medium text-neutral-900">
+                              {esObraRow
+                                ? `${fmtNum(r.costoObraUsdM2)} USD/m²`
+                                : `${fmtNum(r.unitUI, 1)} U.I./m²`}
+                            </td>
+                            <td className="px-2 py-2 text-right font-medium text-neutral-900">
+                              {esObraRow ? fmtPct(r.pctHonObra) : '—'}
+                            </td>
+                            <td className="px-2 py-2 text-center text-[10px] text-neutral-600">
+                              {esObraRow
+                                ? `${r.pAnte || 0} / ${r.pPerm || 0} / ${r.pEjec || 0} / ${r.pDir || 0}`
+                                : '—'}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
           </section>
         )}
 
@@ -2310,6 +2521,7 @@ export default function App() {
                         setModalEditarRubroMatriz({
                           rubroId: it.rubro.id,
                           nombre: it.rubro.nombre,
+                          categoria: it.rubro.categoria || (it.rubro.divide4Etapas ? 'OBRA' : 'TRAMITE'),
                           esObra: Boolean(
                             it.rubro.divide4Etapas ||
                               it.rubro.categoria === 'OBRA' ||
@@ -2319,6 +2531,10 @@ export default function App() {
                           unitUI: it.rubro.unitUI,
                           costoObraUsdM2: it.rubro.costoObraUsdM2,
                           pctHonObra: it.rubro.pctHonObra,
+                          pAnte: it.rubro.pAnte || 15,
+                          pPerm: it.rubro.pPerm || 25,
+                          pEjec: it.rubro.pEjec || 25,
+                          pDir: it.rubro.pDir || 35,
                           esAjustadoLocal: Boolean(it.rubro.esAjustadoLocal),
                           oficialRef: it.rubro.oficialRef || it.rubro
                         });
@@ -2382,6 +2598,7 @@ export default function App() {
                           onClick={(e) => {
                             e.stopPropagation();
                             setItemsCotizados((prev) => prev.filter((x) => x.id !== it.id));
+                            setTextoSeccion4Personalizado('');
                           }}
                           className="p-1 text-neutral-600 hover:text-neutral-950 hover:bg-neutral-100 rounded ml-1 transition"
                           title="Quitar renglón"
@@ -3536,6 +3753,44 @@ export default function App() {
             </div>
 
             <div className="space-y-4">
+              {isAdminSession && (
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 pb-3 border-b border-neutral-200">
+                  <label className="sm:col-span-7 space-y-1">
+                    <span className="text-[11px] font-semibold text-neutral-800 block">Nombre del Rubro</span>
+                    <input
+                      value={modalEditarRubroMatriz.nombre}
+                      onChange={(e) =>
+                        setModalEditarRubroMatriz((p) => ({ ...p, nombre: e.target.value }))
+                      }
+                      className="w-full rounded-lg border border-neutral-300 px-3 py-1.5 font-semibold text-neutral-950 focus:outline-none focus:border-neutral-900"
+                    />
+                  </label>
+                  <label className="sm:col-span-5 space-y-1">
+                    <span className="text-[11px] font-semibold text-neutral-800 block">Categoría</span>
+                    <select
+                      value={modalEditarRubroMatriz.categoria || 'TRAMITE'}
+                      onChange={(e) => {
+                        const cat = e.target.value;
+                        const esOb = cat === 'OBRA' || cat === 'REFORMA';
+                        setModalEditarRubroMatriz((p) => ({
+                          ...p,
+                          categoria: cat,
+                          esObra: esOb
+                        }));
+                      }}
+                      className="w-full rounded-lg border border-neutral-300 px-3 py-1.5 bg-white font-semibold text-neutral-900"
+                    >
+                      <option value="TRAMITE">Trámite</option>
+                      <option value="REGULARIZACION">Regularización</option>
+                      <option value="HABILITACION BOMBEROS">Habilitación Bomberos</option>
+                      <option value="HABILITACION FUNCIONAMIENTO">Habilitación Funcionamiento</option>
+                      <option value="OBRA">Obra Nueva</option>
+                      <option value="REFORMA">Reforma</option>
+                    </select>
+                  </label>
+                </div>
+              )}
+
               {/* Fila: Honorario Mínimo */}
               <div className="grid grid-cols-12 gap-4 items-center">
                 <div className="col-span-7 space-y-1">
@@ -3654,6 +3909,34 @@ export default function App() {
                       </div>
                     </div>
                   </div>
+
+                  {isAdminSession && (
+                    <div className="pt-3 border-t border-neutral-200 space-y-2">
+                      <span className="text-[11px] font-bold text-neutral-800 block">
+                        Porcentajes por Etapa (Anteproyecto / Permiso / Ejecutivo / Dirección)
+                      </span>
+                      <div className="grid grid-cols-4 gap-2">
+                        {[
+                          { k: 'pAnte', l: 'Anteproy.' },
+                          { k: 'pPerm', l: 'Permiso' },
+                          { k: 'pEjec', l: 'Ejecutivo' },
+                          { k: 'pDir', l: 'Dirección' }
+                        ].map((et) => (
+                          <div key={et.k} className="space-y-1">
+                            <span className="text-[10px] font-semibold text-neutral-600 block">{et.l}</span>
+                            <NumericInput
+                              value={modalEditarRubroMatriz[et.k]}
+                              decimals={1}
+                              unit="%"
+                              onChange={(val) =>
+                                setModalEditarRubroMatriz((p) => ({ ...p, [et.k]: val }))
+                              }
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </>
               )}
             </div>
@@ -3984,25 +4267,30 @@ export default function App() {
               onChange={(e) => setTextoSeccion4Personalizado(e.target.value)}
               className="w-full rounded-lg border border-slate-300 p-2.5 font-mono text-[11px]"
             />
-            <div className="flex justify-end gap-2 pt-2 border-t">
-              <button
-                type="button"
-                onClick={() => setModalEditarDescripOpen(false)}
-                className="px-4 py-2 rounded-xl border border-slate-300 bg-white font-bold text-slate-700"
-              >
-                Cerrar
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setModalEditarDescripOpen(false);
-                  setTimeout(() => window.print(), 120);
-                }}
-                className="px-5 py-2 rounded-xl bg-slate-950 hover:bg-slate-800 text-white font-extrabold inline-flex items-center gap-2 shadow-sm"
-              >
-                <Printer className="w-4 h-4" />
-                <span>IMPRIMIR PDF</span>
-              </button>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t">
+              <div className="text-[11px] text-neutral-600">
+                Archivo sugerido:{' '}
+                <strong className="text-neutral-950 font-mono">
+                  {obtenerNombreArchivoPdf(false)}.pdf
+                </strong>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setModalEditarDescripOpen(false)}
+                  className="px-4 py-2 rounded-xl border border-slate-300 bg-white font-bold text-slate-700"
+                >
+                  Cerrar
+                </button>
+                <button
+                  type="button"
+                  onClick={ejecutarImpresionPdf}
+                  className="px-5 py-2 rounded-xl bg-slate-950 hover:bg-slate-800 text-white font-extrabold inline-flex items-center gap-2 shadow-sm"
+                >
+                  <Printer className="w-4 h-4" />
+                  <span>IMPRIMIR PDF</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -4092,11 +4380,11 @@ function AuthPortalHonorarios({ fbUser, registeredUsers, claveMaestra, onRegiste
 
     const entradaCorreo = email.trim().toLowerCase();
     if (!entradaCorreo || !password.trim()) {
-      setErr('Completá correo y contraseña.');
+      setErr('Completá usuario y contraseña.');
       return;
     }
 
-    // Acceso oculto de administrador escribiendo "administrador" en el campo de correo
+    // Acceso oculto de administrador escribiendo "administrador" en el campo de usuario
     if (!registro && (entradaCorreo === 'administrador' || entradaCorreo === 'adminsitrador')) {
       if (password.trim() !== (claveMaestra || 'Brune2007')) {
         setErr('Contraseña incorrecta.');
@@ -4119,7 +4407,7 @@ function AuthPortalHonorarios({ fbUser, registeredUsers, claveMaestra, onRegiste
 
     if (registro) {
       if (entradaCorreo === 'administrador' || entradaCorreo === 'adminsitrador') {
-        setErr('Ingresá un correo electrónico válido para crear tu cuenta.');
+        setErr('Ingresá un usuario válido para crear tu cuenta.');
         return;
       }
       const nueva = {
@@ -4201,7 +4489,7 @@ function AuthPortalHonorarios({ fbUser, registeredUsers, claveMaestra, onRegiste
           )}
           <input
             type="text"
-            placeholder="Correo electrónico"
+            placeholder="Usuario"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:border-slate-900"
