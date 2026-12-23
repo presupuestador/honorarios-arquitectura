@@ -1285,6 +1285,26 @@ export default function App() {
 
   const totalGeneralConGastosUYU = totalesHonorarios.totalConIvaUYU + montosGastosUYU.totalActivos;
 
+  const detalleAsesoresPdf = useMemo(() => {
+    const lista = [];
+    if (parseNum(gastos.asesores.hidraulico) > 0) {
+      lista.push(
+        `Ing. Hidráulico (${formatMoneda(gastos.asesores.hidraulico, monedaPdf, cotizaciones, 0)})`
+      );
+    }
+    if (parseNum(gastos.asesores.transito) > 0) {
+      lista.push(
+        `Estudio de Tránsito (${formatMoneda(gastos.asesores.transito, monedaPdf, cotizaciones, 0)})`
+      );
+    }
+    if (parseNum(gastos.asesores.estructura) > 0) {
+      lista.push(
+        `Cálculo de Estructura (${formatMoneda(gastos.asesores.estructura, monedaPdf, cotizaciones, 0)})`
+      );
+    }
+    return lista;
+  }, [gastos.asesores, monedaPdf, cotizaciones]);
+
   const categoriasActivasTexto = useMemo(() => {
     const cats = Array.from(new Set(itemsCalculados.map((x) => x.rubro?.categoria).filter(Boolean)));
     return cats.length ? cats.join(' + ') : 'TRAMITE';
@@ -1940,28 +1960,21 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-1.5">
-            {isAdminSession && (
+            {isAdminSession ? (
+              <span className="px-3 py-1.5 rounded-lg bg-white text-neutral-950 border border-white text-xs font-semibold inline-flex items-center gap-1.5">
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span>Administrador ({propuestasPendientesCount} pend.)</span>
+              </span>
+            ) : (
               <button
                 type="button"
-                onClick={() => setVistaAdminOpen((v) => !v)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 border transition ${
-                  vistaAdminOpen
-                    ? 'bg-white text-neutral-950 border-white'
-                    : 'bg-neutral-900 hover:bg-neutral-800 text-neutral-100 border-neutral-700'
-                }`}
+                onClick={() => setModalMisPropuestasOpen(true)}
+                className="px-3 py-1.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-neutral-100 text-xs font-medium inline-flex items-center gap-1.5 transition"
               >
-                <ShieldCheck className="w-3.5 h-3.5" />
-                <span>Matriz / Admin ({propuestasPendientesCount})</span>
+                <FolderOpen className="w-3.5 h-3.5 text-neutral-300" />
+                <span>Mis Presupuestos ({propuestasCloud.length})</span>
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => setModalMisPropuestasOpen(true)}
-              className="px-3 py-1.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-neutral-100 text-xs font-medium inline-flex items-center gap-1.5 transition"
-            >
-              <FolderOpen className="w-3.5 h-3.5 text-neutral-300" />
-              <span>Mis Presupuestos ({propuestasCloud.length})</span>
-            </button>
             <button
               type="button"
               onClick={() => {
@@ -1981,7 +1994,7 @@ export default function App() {
           CONTENIDO INTERACTIVO EN PANTALLA
       ==================================================================== */}
       <main className="max-w-7xl mx-auto px-5 py-5 space-y-4 print:hidden">
-        {isAdminSession && vistaAdminOpen && (
+        {isAdminSession && (
           <section className="bg-white border border-neutral-900 rounded-xl p-4 space-y-4 shadow-sm text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-200 pb-2.5">
               <div>
@@ -2012,13 +2025,6 @@ export default function App() {
                   <FileSpreadsheet className="w-3.5 h-3.5" />
                   <span>Cargar Excel Matriz</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setVistaAdminOpen(false)}
-                  className="px-2.5 py-1.5 rounded-lg border border-neutral-200 bg-white font-medium text-neutral-700 hover:bg-neutral-50"
-                >
-                  Cerrar
-                </button>
               </div>
             </div>
 
@@ -2027,7 +2033,7 @@ export default function App() {
                 <div className="text-[11px] font-bold uppercase tracking-[0.05em] text-neutral-700">
                   Pendientes de Autorización ({propuestasPendientesCount})
                 </div>
-                <div className="divide-y divide-neutral-200 bg-neutral-50/70 rounded-lg border border-neutral-200">
+                <div className="divide-y divide-neutral-200 bg-neutral-50/70 rounded-lg border border-neutral-200 max-h-64 overflow-y-auto">
                   {propuestasMatriz
                     .filter((p) => p.status === 'PENDIENTE')
                     .map((prop) => (
@@ -2099,7 +2105,7 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="overflow-auto max-h-80 border border-neutral-200 rounded-lg">
+              <div className="overflow-auto max-h-[62vh] border border-neutral-200 rounded-lg">
                 <table className="w-full text-xs">
                   <thead className="bg-neutral-100 text-neutral-700 text-[10px] uppercase tracking-[0.05em] border-b border-neutral-200 sticky top-0">
                     <tr>
@@ -2177,10 +2183,10 @@ export default function App() {
           </section>
         )}
 
-        {/* BLOQUE 1: DATOS CLIENTE Y DATOS PARA PRESUPUESTO PDF */}
-        <section className="bg-white rounded-xl border border-neutral-200 p-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 text-xs">
-            <div className="lg:col-span-6 space-y-2.5">
+        {!isAdminSession && (
+          <>
+            {/* BLOQUE 1: DATOS CLIENTE Y DATOS PARA PRESUPUESTO PDF */}
+            <section className="bg-white rounded-xl border border-neutral-200 p-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
               <div className="text-[11px] font-bold uppercase tracking-[0.06em] text-neutral-800">
                 Datos del Cliente / Obra
               </div>
@@ -2851,6 +2857,8 @@ export default function App() {
             </button>
           </div>
         </section>
+          </>
+        )}
       </main>
 
       {/* ====================================================================
@@ -3002,7 +3010,14 @@ export default function App() {
                   .filter((g) => gastos[g.key].activo)
                   .map((g) => (
                     <tr key={g.key}>
-                      <td className="py-1 font-semibold">{g.num}. {g.label}</td>
+                      <td className="py-1 font-semibold">
+                        {g.num}. {g.label}
+                        {g.key === 'asesores' && detalleAsesoresPdf.length > 0 && (
+                          <span className="font-normal text-slate-600 ml-1.5">
+                            — {detalleAsesoresPdf.join(' · ')}
+                          </span>
+                        )}
+                      </td>
                       <td className="py-1 text-right font-bold">
                         {formatMoneda(g.monto, monedaPdf, cotizaciones)}
                       </td>
@@ -3658,7 +3673,7 @@ export default function App() {
       {/* MODAL EDITAR SUPERFICIE (M2) Y DESCUENTO EXTRA DE UN RENGLÓN */}
       {modalEditarItem && (
         <div className="fixed inset-0 z-50 bg-neutral-950/50 backdrop-blur-[2px] flex items-center justify-center p-4 print:hidden">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl border border-neutral-200 text-xs">
+          <div className="bg-white rounded-2xl max-w-md w-full max-h-[90vh] overflow-y-auto p-6 space-y-4 shadow-2xl border border-neutral-200 text-xs">
             <div className="flex items-center justify-between border-b border-neutral-100 pb-3">
               <div>
                 <div className="text-[10px] font-semibold uppercase tracking-[0.08em] text-neutral-400">
@@ -3733,8 +3748,8 @@ export default function App() {
       {/* MODAL EDITAR RUBRO EN MATRIZ (MINIMALISTA · UNIDADES JUNTO AL NÚMERO · SEPARADOR DE MILES · 00,0%) */}
       {modalEditarRubroMatriz && (
         <div className="fixed inset-0 z-50 bg-neutral-950/50 backdrop-blur-[2px] flex items-center justify-center p-4 print:hidden">
-          <div className="bg-white rounded-2xl max-w-xl w-full p-6 space-y-5 shadow-2xl border border-neutral-200 text-xs">
-            <div className="flex items-start justify-between border-b border-neutral-200 pb-3.5">
+          <div className="bg-white rounded-2xl max-w-xl w-full max-h-[90vh] flex flex-col overflow-hidden shadow-2xl border border-neutral-200 text-xs">
+            <div className="flex items-start justify-between border-b border-neutral-200 px-6 py-4 shrink-0">
               <div>
                 <div className="text-[10px] font-bold uppercase tracking-[0.06em] text-neutral-600">
                   Editar Rubro
@@ -3752,7 +3767,7 @@ export default function App() {
               </button>
             </div>
 
-            <div className="space-y-4">
+            <div className="p-6 space-y-4 overflow-y-auto flex-1">
               {isAdminSession && (
                 <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 pb-3 border-b border-neutral-200">
                   <label className="sm:col-span-7 space-y-1">
@@ -3941,7 +3956,7 @@ export default function App() {
               )}
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-3.5 border-t border-neutral-200">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-6 py-3.5 border-t border-neutral-200 bg-neutral-50/70 shrink-0">
               {modalEditarRubroMatriz.esAjustadoLocal && (
                 <button
                   type="button"
@@ -3987,9 +4002,9 @@ export default function App() {
           <div className="fixed inset-0 z-50 bg-neutral-950/55 backdrop-blur-[2px] flex items-center justify-center p-4 print:hidden">
             <form
               onSubmit={guardarNuevoRubroEnCatalogo}
-              className="bg-white rounded-2xl max-w-xl w-full p-6 space-y-4 shadow-2xl border border-neutral-200 text-xs max-h-[90vh] overflow-y-auto"
+              className="bg-white rounded-2xl max-w-xl w-full max-h-[90vh] flex flex-col overflow-hidden shadow-2xl border border-neutral-200 text-xs"
             >
-              <div className="flex items-start justify-between border-b border-neutral-200 pb-3">
+              <div className="flex items-start justify-between border-b border-neutral-200 px-6 py-4 shrink-0">
                 <div>
                   <div className="text-[10px] font-bold uppercase tracking-[0.06em] text-neutral-600">
                     Nuevo Rubro de Honorarios
@@ -4007,6 +4022,7 @@ export default function App() {
                 </button>
               </div>
 
+              <div className="p-6 space-y-4 overflow-y-auto flex-1">
               {/* Selector principal: Trámite vs Obra / Reforma */}
               <div className="space-y-1.5">
                 <span className="text-[11px] font-bold text-neutral-800 block">
@@ -4207,8 +4223,9 @@ export default function App() {
                   </>
                 )}
               </div>
+              </div>
 
-              <div className="flex justify-end gap-2 pt-3 border-t border-neutral-200">
+              <div className="flex justify-end gap-2 px-6 py-3.5 border-t border-neutral-200 bg-neutral-50/70 shrink-0">
                 <button
                   type="button"
                   onClick={() => setModalNuevoRubroOpen(false)}
@@ -4231,8 +4248,8 @@ export default function App() {
       {/* MODAL EDITAR DESCRIPCIÓN DE PROYECTO Y SECCIÓN 4 ANTES DE IMPRIMIR PDF */}
       {modalEditarDescripOpen && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 print:hidden">
-          <div className="bg-white rounded-2xl max-w-3xl w-full p-5 space-y-3 shadow-xl text-xs max-h-[88vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b pb-2">
+          <div className="bg-white rounded-2xl max-w-3xl w-full max-h-[90vh] flex flex-col overflow-hidden shadow-xl text-xs">
+            <div className="flex items-center justify-between border-b px-5 py-3.5 shrink-0">
               <h3 className="font-extrabold text-sm uppercase">
                 Revisar Descripción y Notas antes de Imprimir PDF
               </h3>
@@ -4240,34 +4257,36 @@ export default function App() {
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <label className="block space-y-1">
-              <span className="font-bold text-slate-700">Descripción de Proyecto:</span>
+            <div className="p-5 space-y-3 overflow-y-auto flex-1">
+              <label className="block space-y-1">
+                <span className="font-bold text-slate-700">Descripción de Proyecto:</span>
+                <textarea
+                  rows={3}
+                  value={descProyecto}
+                  onChange={(e) => setDescProyecto(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 p-2.5"
+                />
+              </label>
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-slate-700">
+                  Texto Completo Sección 4 en PDF (los títulos entre [CORCHETES] salen destacados):
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setTextoSeccion4Personalizado('')}
+                  className="px-2.5 py-1 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 font-bold"
+                >
+                  Restaurar Automático
+                </button>
+              </div>
               <textarea
-                rows={3}
-                value={descProyecto}
-                onChange={(e) => setDescProyecto(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 p-2.5"
+                rows={12}
+                value={textoFinalSeccion4}
+                onChange={(e) => setTextoSeccion4Personalizado(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 p-2.5 font-mono text-[11px]"
               />
-            </label>
-            <div className="flex items-center justify-between">
-              <span className="font-bold text-slate-700">
-                Texto Completo Sección 4 en PDF (los títulos entre [CORCHETES] salen destacados):
-              </span>
-              <button
-                type="button"
-                onClick={() => setTextoSeccion4Personalizado('')}
-                className="px-2.5 py-1 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 font-bold"
-              >
-                Restaurar Automático
-              </button>
             </div>
-            <textarea
-              rows={12}
-              value={textoFinalSeccion4}
-              onChange={(e) => setTextoSeccion4Personalizado(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 p-2.5 font-mono text-[11px]"
-            />
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3 border-t bg-neutral-50/70 shrink-0">
               <div className="text-[11px] text-neutral-600">
                 Archivo sugerido:{' '}
                 <strong className="text-neutral-950 font-mono">
@@ -4299,26 +4318,24 @@ export default function App() {
       {/* MODAL MIS PRESUPUESTOS */}
       {modalMisPropuestasOpen && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 print:hidden">
-          <div className="bg-white rounded-2xl max-w-2xl w-full p-5 space-y-4 shadow-xl text-xs">
-            <div className="flex items-center justify-between">
+          <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden shadow-xl text-xs">
+            <div className="flex items-center justify-between px-5 py-3.5 border-b shrink-0">
               <h3 className="font-extrabold text-sm">Mis Presupuestos de Honorarios en la Nube</h3>
               <button type="button" onClick={() => setModalMisPropuestasOpen(false)}>
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <button
-              type="button"
-              onClick={crearNuevaPropuesta}
-              className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold inline-flex items-center gap-1.5"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Nuevo Presupuesto de Honorarios</span>
-            </button>
-            <div className="divide-y border rounded-xl max-h-72 overflow-y-auto">
-              {propuestasCloud.map((p) => (
-                <div key={p.id} className="p-3 flex items-center justify-between gap-2">
-                  <div>
-                    <div className="font-bold text-slate-900">
+            <div className="p-5 space-y-4 overflow-y-auto flex-1">
+              <button
+                type="button"
+                onClick={crearNuevaPropuesta}
+                className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold inline-flex items-center gap-1.5"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Nuevo Presupuesto de Honorarios</span>
+              </button>
+              <div className="divide-y border rounded-xl max-h-96 overflow-y-auto">
+                {propuestasCloud.map((p) => (
                       {p.cliente?.nombre || 'Sin cliente'} — N° {p.numeroPresupuesto}
                     </div>
                     <div className="text-slate-500">
@@ -4344,8 +4361,8 @@ export default function App() {
                       <Trash2 className="w-4 h-4" />
                     </button>
                   </div>
-                </div>
-              ))}
+                ))}
+              </div>
             </div>
           </div>
         </div>
