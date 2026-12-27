@@ -42,7 +42,17 @@ import {
   subirCuentaLocal
 } from './nube.js';
 
-const HOY_ISO = new Date().toISOString().slice(0, 10);
+// Fecha del equipo: con la hora universal, después de las 21 en Uruguay saldría la de mañana
+const HOY_ISO = new Date().toLocaleDateString('sv-SE');
+
+const DETALLE_INICIAL = new Map(INITIAL_RUBROS.map((r) => [r.id, r.detalle]));
+
+const ETAPAS = [
+  { k: 'pAnte', activa: 'e1', total: 'e1Total', corto: 'Anteproyecto', nombre: 'Anteproyecto Arquitectónico' },
+  { k: 'pPerm', activa: 'e2', total: 'e2Total', corto: 'Permisos', nombre: 'Permiso ante Organismos (Intendencia / BPS)' },
+  { k: 'pEjec', activa: 'e3', total: 'e3Total', corto: 'Proyecto ejecutivo', nombre: 'Proyecto Ejecutivo' },
+  { k: 'pDir', activa: 'e4', total: 'e4Total', corto: 'Dirección de obra', nombre: 'Dirección de Obra' }
+];
 
 // ============================================================================
 // CARGADOR DINÁMICO DE SHEETJS (.XLSX / .XLSM) PARA LEER MATRIZ_LOCAL (ADMIN)
@@ -192,6 +202,17 @@ function fmtPct(v) {
   })}%`;
 }
 
+// Porcentaje para títulos: sin decimales cuando es entero (15 %, 12,5 %)
+const fmtPctCorto = (v) => `${parseNum(v).toLocaleString('es-UY', { maximumFractionDigits: 1 })}\u00a0%`;
+
+const fmtFecha = (iso) => String(iso || '').replace(/^(\d{4})-(\d{2})-(\d{2})$/, '$3/$2/$1');
+
+// En el Excel los rubros de obra repiten los porcentajes por etapa dentro del texto; la hoja ya los calcula
+const limpiarDetalleExcel = (texto) =>
+  String(texto ?? '')
+    .trim()
+    .replace(/\s*(en 4 etapas)?\s*[:(][^%]*%.*$/i, '.');
+
 // Input numérico minimalista: muestra separador de miles (y decimales con coma) con la unidad pegada al número
 function NumericInput({
   value,
@@ -259,6 +280,8 @@ function NumericInput({
 function obtenerTituloProfesional(textoNombres) {
   const txt = String(textoNombres || '').trim();
   if (!txt) return 'Arquitecto';
+  // Un estudio no lleva título: ya dice lo que es
+  if (/\b(arquitectos|arquitectas|arquitectura|estudio|taller|asociados|asociadas|srl|sas|ltda)\b/i.test(txt)) return '';
   const low = ` ${txt.toLowerCase()} `;
   if (low.includes(' y ') || low.includes(' e ') || /[\/&+,-]/.test(txt)) {
     return 'Arquitectos';
@@ -608,7 +631,8 @@ export default function App() {
     pPerm: 25,
     pEjec: 25,
     pDir: 35,
-    categoria: 'TRAMITE'
+    categoria: 'TRAMITE',
+    detalle: ''
   });
 
   const [toast, setToast] = useState(null);
@@ -721,7 +745,12 @@ export default function App() {
         refMatriz(),
         (snap) => {
           const data = snap.data();
-          setRubrosCatalogo(data?.rubros?.length ? data.rubros : INITIAL_RUBROS);
+          setRubrosCatalogo(
+            data?.rubros?.length
+              ? // Una matriz guardada antes de que existiera el detalle toma el inicial
+                data.rubros.map((r) => ({ ...r, detalle: r.detalle ?? DETALLE_INICIAL.get(r.id) ?? '' }))
+              : INITIAL_RUBROS
+          );
           setCotizOficiales({ ...INITIAL_COTIZACIONES, ...data?.cotizaciones });
         },
         errorDeLectura
@@ -1132,7 +1161,7 @@ export default function App() {
         rub?.esAjustadoLocal && rub?.oficialRef
           ? calcularMontoItemUYU(rub.oficialRef, it.sup, it.descExtra, etapasActivas)
           : null;
-      return { ...it, rubro: rub, calc, calcOficial };
+      return { ...it, rubro: rub, calc, calcOficial, detalleFinal: it.detalle ?? rub?.detalle ?? '' };
     });
   }, [itemsCotizados, rubrosEfectivos, cotizaciones, etapasActivas]);
 
@@ -1145,6 +1174,26 @@ export default function App() {
           x.rubro?.categoria === 'REFORMA'
       ),
     [itemsCalculados]
+  );
+
+  // Parte de cada etapa en el honorario: un solo valor si todos los rubros de obra reparten igual
+  const repartoEtapas = useMemo(
+    () =>
+      Object.fromEntries(
+        ETAPAS.map(({ k }) => {
+          const porRubro = new Map(itemsObraReforma.map((it) => [it.rubro.nombre, etapasDeRubro(it.rubro)[k]]));
+          const valores = new Set(porRubro.values());
+          return [
+            k,
+            {
+              corresponde: [...valores].some((v) => v > 0),
+              comun: valores.size === 1 ? fmtPctCorto([...valores][0]) : '',
+              porRubro: [...porRubro].filter(([, v]) => v > 0).map(([nombre, v]) => `${nombre}: ${fmtPctCorto(v)}`).join(' · ')
+            }
+          ];
+        })
+      ),
+    [itemsObraReforma]
   );
 
   const totalesHonorarios = useMemo(() => {
@@ -1288,7 +1337,7 @@ export default function App() {
           acc +
           it.calc.costoObraUSD *
             ((Number(it.rubro?.pctHonObra) || 8) / 100) *
-            ((Number(it.rubro?.[k]) || 25) / 100),
+            (etapasDeRubro(it.rubro)[k] / 100),
         0
       );
       return (sum / costoTot) * 100;
@@ -1313,24 +1362,30 @@ export default function App() {
     ]
       .filter(Boolean)
       .join(' | ');
-    txt += `• Para ajuste de pagos se toma como referencia la Unidad Indexada del día (${fechaPresupuesto}) — COTIZACIÓN U.I.: $ ${cotizaciones.ui} | DÓLAR BROU: $ ${cotizaciones.usdBrou}${datosContactoCobro ? ` | ${datosContactoCobro}` : ''}\n`;
+    txt += `• Para ajuste de pagos se toma como referencia la Unidad Indexada del día (${fmtFecha(fechaPresupuesto)}) — COTIZACIÓN U.I.: $ ${cotizaciones.ui} | DÓLAR BROU: $ ${cotizaciones.usdBrou}${datosContactoCobro ? ` | ${datosContactoCobro}` : ''}\n`;
     txt += '• Los gastos extras y municipales están sujetos a liquidación por parte de los organismos, pagando los mismos en red de cobranza.\n';
 
     if (tieneObra) {
       txt += '• De existir una diferencia importante entre el costo estimado y el costo real cotizado por las empresas, a solicitud del cliente se pueden recalcular los honorarios para asimilarlos a los precios obtenidos para la realización de la obra, incluso considerando la realización de la obra en etapas.\n\n';
       txt += `[DESCRIPCIÓN DE PROYECTO]\n${descProyecto || INITIAL_DESCRIPCION_PROYECTO}\n\n`;
-      txt += `[DESCRIPCIÓN DE ETAPAS (Porcentajes sobre Costo de Obra: Total ${fmtPct(pTot)})]\n`;
-      if (etapasActivas.e1) {
-        txt += `[${fmtPct(p1)}  Anteproyecto (Tiempo estimado: 15 días)]\nSe realizará una propuesta arquitectónica de acuerdo a las afectaciones normativas vigentes. Se entregarán planos a escala 1/100 en formato papel y digital PDF. Incluye fachadas, cortes y plantas (no incluye perspectivas). Esta etapa no incluye el relevamiento ni digitalización de lo existente.\n`;
+      txt += `[DESCRIPCIÓN DE ETAPAS]\nEl porcentaje junto a cada etapa es su parte del honorario completo de obra. Los porcentajes sobre el costo de obra son antes de descuentos y suman ${fmtPctCorto(pTot)}.\n`;
+      const tituloEtapa = (nombre, k, pctObra, tiempo) => {
+        const { comun, porRubro } = repartoEtapas[k];
+        return `[${nombre}${comun ? ` (${comun})` : ''} · ${fmtPctCorto(pctObra)} del costo de obra · Tiempo estimado: ${tiempo}]\n${
+          comun ? '' : `Parte del honorario por rubro: ${porRubro}\n`
+        }`;
+      };
+      if (etapasActivas.e1 && repartoEtapas.pAnte.corresponde) {
+        txt += `${tituloEtapa('Anteproyecto', 'pAnte', p1, '15 días')}Se realizará una propuesta arquitectónica de acuerdo a las afectaciones normativas vigentes. Se entregarán planos a escala 1/100 en formato papel y digital PDF. Incluye fachadas, cortes y plantas (no incluye perspectivas). Esta etapa no incluye el relevamiento ni digitalización de lo existente.\n`;
       }
-      if (etapasActivas.e3) {
-        txt += `[${fmtPct(p3)}  Proyecto Ejecutivo (Tiempo estimado: 30 días)]\nConsiste en la confección de los recaudos necesarios para la realización y cotización de la obra: Memoria constructiva, Planos generales, Albañilería esc. 1:50, Sanitarias esc. 1:50, Anteproyecto Eléctricas esc. 1:50 y Planillas de carpinterías, cocina y baños esc. 1:20.\n`;
+      if (etapasActivas.e3 && repartoEtapas.pEjec.corresponde) {
+        txt += `${tituloEtapa('Proyecto Ejecutivo', 'pEjec', p3, '30 días')}Consiste en la confección de los recaudos necesarios para la realización y cotización de la obra: Memoria constructiva, Planos generales, Albañilería esc. 1:50, Sanitarias esc. 1:50, Anteproyecto Eléctricas esc. 1:50 y Planillas de carpinterías, cocina y baños esc. 1:20.\n`;
       }
-      if (etapasActivas.e2) {
-        txt += `[${fmtPct(p2)}  Permiso ante organismos (Tiempo estimado: presentación 15 días)]\nIncluye presentación y seguimiento del permiso de construcción ante organismos públicos: Planos Municipales, planos BPS, formularios, Albañilería esc. 1:100 e Instalaciones Sanitarias esc. 1:100.\n`;
+      if (etapasActivas.e2 && repartoEtapas.pPerm.corresponde) {
+        txt += `${tituloEtapa('Permiso ante organismos', 'pPerm', p2, 'presentación 15 días')}Incluye presentación y seguimiento del permiso de construcción ante organismos públicos: Planos Municipales, planos BPS, formularios, Albañilería esc. 1:100 e Instalaciones Sanitarias esc. 1:100.\n`;
       }
-      if (etapasActivas.e4) {
-        txt += `[${fmtPct(p4)}  Dirección de Obra (Tiempo estimado: 3 meses de obra)]\nSeguimiento y control de ejecución de obra y ajustes de proyecto sobre variantes que puedan surgir. Se estima una (1) visita por semana a obra.\n`;
+      if (etapasActivas.e4 && repartoEtapas.pDir.corresponde) {
+        txt += `${tituloEtapa('Dirección de Obra', 'pDir', p4, '3 meses de obra')}Seguimiento y control de ejecución de obra y ajustes de proyecto sobre variantes que puedan surgir. Se estima una (1) visita por semana a obra.\n`;
       }
       txt += '\n[GASTOS EXTRAS Y NOTAS DE OBRA]\n• Gastos extras: Gestoría para tramitación en BPS, planos, timbres, perspectivas (USD 100 c/u), costos de organismos públicos, certificados notariales y asesores de estructura / hidráulico.\n• NOTA 1: En caso de actividad comercial no incluye habilitaciones de funcionamiento ni de bomberos.\n• NOTA 2: El titular deberá presentar Certificado Notarial y Tributos Municipales al día.\n';
     }
@@ -1353,6 +1408,7 @@ export default function App() {
   }, [
     itemsCalculados,
     itemsObraReforma,
+    repartoEtapas,
     totalesHonorarios.montoEstimadoObraUSD,
     etapasActivas,
     fechaPresupuesto,
@@ -1361,6 +1417,17 @@ export default function App() {
     estudio.whatsapp,
     descProyecto
   ]);
+
+  const tituloProfesional = estudio.arquitectoFirma ? obtenerTituloProfesional(estudio.arquitectoFirma) : '';
+
+  // Las secciones 2 y 3 no siempre salen: se numeran solo las que aparecen
+  const hayEtapas = itemsObraReforma.length > 0;
+  const hayGastos = montosGastosUYU.totalActivos > 0;
+  const numSeccionGastos = 2 + (hayEtapas ? 1 : 0);
+  const numSeccionNotas = numSeccionGastos + (hayGastos ? 1 : 0);
+
+  const cambiarDetalleItem = (id, detalle) =>
+    setItemsCotizados((prev) => prev.map((x) => (x.id === id ? { ...x, detalle } : x)));
 
   const textoFinalSeccion4 = textoSeccion4Personalizado.trim()
     ? textoSeccion4Personalizado
@@ -1445,7 +1512,8 @@ export default function App() {
       pPerm: esObra ? p2 : 0,
       pEjec: esObra ? p3 : 0,
       pDir: esObra ? p4 : 0,
-      categoria: nuevoRubroForm.categoria || 'TRAMITE'
+      categoria: nuevoRubroForm.categoria || 'TRAMITE',
+      detalle: nuevoRubroForm.detalle.trim()
     };
 
     if (isAdminSession) {
@@ -1480,7 +1548,8 @@ export default function App() {
       pPerm: 25,
       pEjec: 25,
       pDir: 35,
-      categoria: 'TRAMITE'
+      categoria: 'TRAMITE',
+      detalle: ''
     });
   };
 
@@ -1490,6 +1559,7 @@ export default function App() {
       rubroId,
       nombre,
       categoria,
+      detalle,
       esObra,
       minUI,
       unitUI,
@@ -1506,6 +1576,7 @@ export default function App() {
       categoria === 'OBRA' || categoria === 'REFORMA' || (!categoria && Boolean(esObra));
     const valoresNuevos = {
       ...(isAdminSession && nombre ? { nombre: nombre.trim() } : {}),
+      ...(isAdminSession ? { detalle: detalle.trim() } : {}),
       ...(isAdminSession && categoria
         ? { categoria, divide4Etapas: esObraFinal }
         : {}),
@@ -1599,7 +1670,7 @@ export default function App() {
       const filas = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
 
       const importados = [];
-      const idPorNombre = new Map(rubrosCatalogo.map((x) => [normalizarTexto(x.nombre), x.id]));
+      const actualPorNombre = new Map(rubrosCatalogo.map((x) => [normalizarTexto(x.nombre), x]));
       let headerIdx = -1;
       for (let i = 0; i < Math.min(12, filas.length); i++) {
         const joined = (filas[i] || []).map((c) => normalizarTexto(c)).join(' ');
@@ -1630,8 +1701,13 @@ export default function App() {
           if (pDir > 0 && pDir <= 1) pDir *= 100;
           const categoria = String(row[13] ?? '').trim() || (divide4Etapas ? 'OBRA' : 'TRAMITE');
 
+          const actual = actualPorNombre.get(normalizarTexto(nombre));
+          const detalleExcel = limpiarDetalleExcel(row[14]);
+          // Si el Excel trae el mismo texto sin tildes, queda el que ya está bien escrito
+          const mismoDetalle = normalizarTexto(detalleExcel) === normalizarTexto(actual?.detalle);
+
           importados.push({
-            id: idPorNombre.get(normalizarTexto(nombre)) || `r-xl-${Date.now()}-${r}`,
+            id: actual?.id || `r-xl-${Date.now()}-${r}`,
             nombre,
             minUI,
             costoObraUsdM2,
@@ -1641,7 +1717,8 @@ export default function App() {
             ...(divide4Etapas
               ? etapasDeRubro({ pAnte, pPerm, pEjec, pDir })
               : { pAnte: 0, pPerm: 0, pEjec: 0, pDir: 0 }),
-            categoria
+            categoria,
+            detalle: !detalleExcel || mismoDetalle ? actual?.detalle || '' : detalleExcel
           });
         }
       }
@@ -2111,6 +2188,7 @@ export default function App() {
                                 rubroId: r.id,
                                 nombre: r.nombre,
                                 categoria: r.categoria || (esObraRow ? 'OBRA' : 'TRAMITE'),
+                                detalle: r.detalle || '',
                                 esObra: esObraRow,
                                 minUI: r.minUI,
                                 unitUI: r.unitUI,
@@ -2185,8 +2263,17 @@ export default function App() {
               </section>
             ))}
 
+            {/* Hasta que llega el presupuesto de la nube no se puede escribir: lo que se cargara se perdería */}
+            {!activePropId && (
+              <p className="py-10 text-center text-sm font-semibold text-neutral-600">
+                {syncState === 'error'
+                  ? 'No se pudieron abrir tus presupuestos. Revisá tu conexión y recargá la página.'
+                  : 'Abriendo tus presupuestos...'}
+              </p>
+            )}
+
             {/* DATOS DEL CLIENTE Y DEL PDF */}
-            {pestana === 'datos' && (
+            {activePropId && pestana === 'datos' && (
             <section className="bg-white rounded-xl border border-neutral-200 p-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 text-xs">
                 <div className="lg:col-span-6 space-y-2.5">
@@ -2264,7 +2351,7 @@ export default function App() {
             </section>
             )}
 
-            {pestana === 'presupuesto' && (
+            {activePropId && pestana === 'presupuesto' && (
               <>
         <section className="bg-white rounded-xl border border-neutral-200 p-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)] space-y-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2869,7 +2956,7 @@ export default function App() {
               </>
             )}
 
-            {pestana === 'impresion' && (
+            {activePropId && pestana === 'impresion' && (
               <section className="bg-white rounded-xl border border-neutral-200 p-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)] space-y-3 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="text-neutral-700">
@@ -2893,8 +2980,33 @@ export default function App() {
                   </div>
                 )}
                 <details className="rounded-lg border border-neutral-200 px-3 py-2">
-                  <summary className="cursor-pointer font-semibold text-neutral-800">Editar descripción y notas</summary>
+                  <summary className="cursor-pointer font-semibold text-neutral-800">Editar detalle de rubros, descripción y notas</summary>
                   <div className="space-y-3 pt-3">
+                    {itemsCalculados.map((it) => (
+                      <div key={it.id} className="space-y-1">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <label htmlFor={`detalle-${it.id}`} className="font-semibold text-neutral-700">
+                            Detalle de {it.rubro?.nombre}
+                          </label>
+                          {it.detalleFinal !== (it.rubro?.detalle ?? '') && (
+                            <button
+                              type="button"
+                              onClick={() => cambiarDetalleItem(it.id, undefined)}
+                              className="px-2.5 py-1 rounded-lg border border-neutral-300 bg-neutral-50 hover:bg-neutral-100 font-semibold"
+                            >
+                              Volver al recomendado
+                            </button>
+                          )}
+                        </div>
+                        <textarea
+                          id={`detalle-${it.id}`}
+                          rows={2}
+                          value={it.detalleFinal}
+                          onChange={(e) => cambiarDetalleItem(it.id, e.target.value)}
+                          className="w-full rounded-lg border border-neutral-300 p-2.5"
+                        />
+                      </div>
+                    ))}
                     <label className="block space-y-1">
                       <span className="font-semibold text-neutral-700">Descripción del proyecto</span>
                       <textarea
@@ -2906,7 +3018,7 @@ export default function App() {
                     </label>
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <label htmlFor="texto-seccion-4" className="font-semibold text-neutral-700">
-                        Texto de la sección 4 (los títulos entre [CORCHETES] salen destacados)
+                        Texto de la sección {numSeccionNotas} (los títulos entre [CORCHETES] salen destacados)
                       </label>
                       <button
                         type="button"
@@ -2946,18 +3058,19 @@ export default function App() {
             ) : (
               <div className="text-lg font-extrabold tracking-tight uppercase">
                 {estudio.arquitectoFirma || 'Estudio de Arquitectura'}
-                {estudio.arquitectoFirma ? ` | ${obtenerTituloProfesional(estudio.arquitectoFirma)}` : ''}
+                {tituloProfesional && ` | ${tituloProfesional}`}
               </div>
             )}
           </div>
           <div className="text-right space-y-0.5">
             {estudio.arquitectoFirma && (
               <div className="text-sm font-extrabold">
-                {estudio.arquitectoFirma} | {obtenerTituloProfesional(estudio.arquitectoFirma)}
+                {estudio.arquitectoFirma}
+                {tituloProfesional && ` | ${tituloProfesional}`}
               </div>
             )}
             <div className="text-[11px] text-slate-600">
-              Presupuesto N° <strong>{numeroPresupuesto}</strong> · Fecha: <strong>{fechaPresupuesto}</strong> · Moneda:{' '}
+              Presupuesto N° <strong>{numeroPresupuesto}</strong> · Fecha: <strong>{fmtFecha(fechaPresupuesto)}</strong> · Moneda:{' '}
               <strong>{monedaPdf === 'UYU' ? '$ UYU' : monedaPdf === 'UI' ? 'U.I.' : 'USD'}</strong>
             </div>
           </div>
@@ -2997,8 +3110,20 @@ export default function App() {
             </thead>
             <tbody className="divide-y divide-slate-200">
               {itemsCalculados.map((it) => (
-                <tr key={it.id}>
-                  <td className="py-1.5 font-semibold uppercase">{it.rubro?.nombre}</td>
+                <tr key={it.id} className="align-top break-inside-avoid">
+                  <td className="py-1.5 pr-3">
+                    <div className="font-semibold uppercase">{it.rubro?.nombre}</div>
+                    {it.detalleFinal.trim() && (
+                      <div className="text-[10.5px] leading-snug text-slate-600 whitespace-pre-line">{it.detalleFinal.trim()}</div>
+                    )}
+                    {itemsObraReforma.includes(it) && (
+                      <div className="text-[10.5px] leading-snug text-slate-800 mt-0.5">
+                        {ETAPAS.filter((e) => etapasActivas[e.activa] && etapasDeRubro(it.rubro)[e.k] > 0)
+                          .map((e) => `${e.corto} (${fmtPctCorto(etapasDeRubro(it.rubro)[e.k])})`)
+                          .join(' · ')}
+                      </div>
+                    )}
+                  </td>
                   <td className="py-1.5 text-right">{it.sup ? `${Number(it.sup).toLocaleString('es-UY')} m²` : '—'}</td>
                   <td className="py-1.5 text-center text-[10px] text-slate-600">
                     {it.calc.criterioTexto}
@@ -3026,7 +3151,7 @@ export default function App() {
               </tr>
               <tr className="border-t border-slate-400 text-sm">
                 <td colSpan={3} className="py-2 text-right font-extrabold">TOTAL HONORARIOS CON IVA INCLUIDO:</td>
-                <td className="py-2 text-right font-extrabold">
+                <td className="py-2 text-right font-extrabold whitespace-nowrap pl-3">
                   {formatMoneda(totalesHonorarios.totalConIvaUYU, monedaPdf, cotizaciones)}
                 </td>
               </tr>
@@ -3034,7 +3159,7 @@ export default function App() {
           </table>
         </div>
 
-        {itemsObraReforma.length > 0 && (
+        {hayEtapas && (
           <div className="mt-4">
             <div className="bg-slate-200 px-2.5 py-1.5 font-extrabold uppercase text-[11px]">
               2. Desglose por Etapas (Obra / Reforma)
@@ -3048,35 +3173,33 @@ export default function App() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
-                <tr>
-                  <td className="py-1">Etapa 1: Anteproyecto Arquitectónico</td>
-                  <td className="py-1 text-center">{etapasActivas.e1 ? 'Cotizada' : 'No incluida'}</td>
-                  <td className="py-1 text-right font-semibold">{formatMoneda(totalesHonorarios.e1Total, monedaPdf, cotizaciones)}</td>
-                </tr>
-                <tr>
-                  <td className="py-1">Etapa 2: Permiso ante Organismos (Intendencia / BPS)</td>
-                  <td className="py-1 text-center">{etapasActivas.e2 ? 'Cotizada' : 'No incluida'}</td>
-                  <td className="py-1 text-right font-semibold">{formatMoneda(totalesHonorarios.e2Total, monedaPdf, cotizaciones)}</td>
-                </tr>
-                <tr>
-                  <td className="py-1">Etapa 3: Proyecto Ejecutivo</td>
-                  <td className="py-1 text-center">{etapasActivas.e3 ? 'Cotizada' : 'No incluida'}</td>
-                  <td className="py-1 text-right font-semibold">{formatMoneda(totalesHonorarios.e3Total, monedaPdf, cotizaciones)}</td>
-                </tr>
-                <tr>
-                  <td className="py-1">Etapa 4: Dirección de Obra</td>
-                  <td className="py-1 text-center">{etapasActivas.e4 ? 'Cotizada' : 'No incluida'}</td>
-                  <td className="py-1 text-right font-semibold">{formatMoneda(totalesHonorarios.e4Total, monedaPdf, cotizaciones)}</td>
-                </tr>
+                {ETAPAS.map((e, i) => {
+                  const { corresponde, comun, porRubro } = repartoEtapas[e.k];
+                  return (
+                    <tr key={e.k} className="align-top">
+                      <td className="py-1">
+                        Etapa {i + 1}: {e.nombre}
+                        {corresponde && comun && <strong> ({comun})</strong>}
+                        {corresponde && !comun && <div className="text-[10px] text-slate-600">{porRubro}</div>}
+                      </td>
+                      <td className="py-1 text-center">
+                        {!corresponde ? 'No corresponde' : etapasActivas[e.activa] ? 'Cotizada' : 'No incluida'}
+                      </td>
+                      <td className="py-1 text-right font-semibold">
+                        {formatMoneda(totalesHonorarios[e.total], monedaPdf, cotizaciones)}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
         )}
 
-        {montosGastosUYU.totalActivos > 0 && (
+        {hayGastos && (
           <div className="mt-4">
             <div className="bg-slate-200 px-2.5 py-1.5 font-extrabold uppercase text-[11px]">
-              3. Gastos Fijos y Tasas Estimadas ante Organismos
+              {numSeccionGastos}. Gastos Fijos y Tasas Estimadas ante Organismos
             </div>
             <table className="w-full border-collapse mt-1">
               <tbody className="divide-y divide-slate-200">
@@ -3101,13 +3224,13 @@ export default function App() {
               <tfoot className="border-t-2 border-slate-800">
                 <tr>
                   <td className="py-1.5 text-right font-extrabold">TOTAL GASTOS FIJOS:</td>
-                  <td className="py-1.5 text-right font-extrabold">
+                  <td className="py-1.5 text-right font-extrabold whitespace-nowrap pl-3">
                     {formatMoneda(montosGastosUYU.totalActivos, monedaPdf, cotizaciones)}
                   </td>
                 </tr>
                 <tr className="text-sm">
                   <td className="py-1.5 text-right font-extrabold">TOTAL GENERAL (HONORARIOS + GASTOS):</td>
-                  <td className="py-1.5 text-right font-extrabold">
+                  <td className="py-1.5 text-right font-extrabold whitespace-nowrap pl-3">
                     {formatMoneda(totalGeneralConGastosUYU, monedaPdf, cotizaciones)}
                   </td>
                 </tr>
@@ -3118,7 +3241,7 @@ export default function App() {
 
         <div className="mt-4 space-y-2 text-[11px] leading-relaxed">
           <div className="bg-slate-200 px-2.5 py-1.5 font-extrabold uppercase">
-            4. Forma de Pago, Descripción de Proyecto, Etapas y Notas de la Gestión
+            {numSeccionNotas}. Forma de Pago, Descripción de Proyecto, Etapas y Notas de la Gestión
           </div>
           <div className="space-y-1.5">
             {textoFinalSeccion4.split(/\r?\n/).map((linea, idx) => {
@@ -3128,7 +3251,7 @@ export default function App() {
                 return (
                   <div
                     key={idx}
-                    className="font-extrabold text-slate-800 border-b border-slate-300 pt-2 pb-0.5 uppercase text-[10.5px]"
+                    className="font-extrabold text-slate-800 border-b border-slate-300 pt-2 pb-0.5 uppercase text-[10.5px] break-after-avoid"
                   >
                     {t.slice(1, -1)}
                   </div>
@@ -3151,8 +3274,8 @@ export default function App() {
             <div className="font-extrabold text-slate-900">
               {estudio.arquitectoFirma || 'Estudio de Arquitectura'}
             </div>
-            {estudio.arquitectoFirma && (
-              <div className="text-[10px] text-slate-600">{obtenerTituloProfesional(estudio.arquitectoFirma)}</div>
+            {tituloProfesional && (
+              <div className="text-[10px] text-slate-600">{tituloProfesional}</div>
             )}
           </div>
         </div>
@@ -3877,6 +4000,17 @@ export default function App() {
                       <option value="REFORMA">Reforma</option>
                     </select>
                   </label>
+                  <label className="sm:col-span-12 space-y-1">
+                    <span className="text-[11px] font-semibold text-neutral-800 block">
+                      Detalle para la hoja impresa
+                    </span>
+                    <textarea
+                      rows={3}
+                      value={modalEditarRubroMatriz.detalle}
+                      onChange={(e) => setModalEditarRubroMatriz((p) => ({ ...p, detalle: e.target.value }))}
+                      className="w-full rounded-lg border border-neutral-300 px-3 py-1.5 text-neutral-950 focus:outline-none focus:border-neutral-900"
+                    />
+                  </label>
                 </div>
               )}
 
@@ -4195,7 +4329,8 @@ export default function App() {
                       unitUI: base.unitUI,
                       costoObraUsdM2: base.costoObraUsdM2,
                       pctHonObra: base.pctHonObra,
-                      ...etapasDeRubro(base)
+                      ...etapasDeRubro(base),
+                      detalle: base.detalle || ''
                     }));
                   }}
                   className="w-full rounded-lg border border-neutral-300 px-3 py-1.5 bg-neutral-50 text-neutral-800 font-medium"
@@ -4207,6 +4342,17 @@ export default function App() {
                     </option>
                   ))}
                 </select>
+              </label>
+
+              <label className="block space-y-1">
+                <span className="font-semibold text-neutral-800 block">Detalle para la hoja impresa</span>
+                <textarea
+                  rows={2}
+                  placeholder="Qué incluye este trabajo"
+                  value={nuevoRubroForm.detalle}
+                  onChange={(e) => setNuevoRubroForm((p) => ({ ...p, detalle: e.target.value }))}
+                  className="w-full rounded-lg border border-neutral-300 px-3 py-1.5 text-neutral-950 focus:outline-none focus:border-neutral-900"
+                />
               </label>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
@@ -4348,7 +4494,7 @@ export default function App() {
                         {p.cliente?.nombre || 'Sin cliente'} — N° {p.numeroPresupuesto}
                       </div>
                       <div className="text-slate-500">
-                        {p.cliente?.ubicacion || 'Sin ubicación'} · {(p.itemsCotizados || []).length} rubros · {p.fechaPresupuesto}
+                        {p.cliente?.ubicacion || 'Sin ubicación'} · {(p.itemsCotizados || []).length} rubros · {fmtFecha(p.fechaPresupuesto)}
                       </div>
                     </div>
                     <div className="flex items-center gap-1.5">
