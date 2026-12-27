@@ -31,8 +31,11 @@ import {
   FileSpreadsheet,
   ShieldCheck,
   RotateCcw,
-  SlidersHorizontal
+  SlidersHorizontal,
+  Eye,
+  EyeOff
 } from 'lucide-react';
+import fondoIngreso from './ingreso-honorarios.jpg';
 
 // ============================================================================
 // INICIALIZACIÓN SEGURA DE FIREBASE (APP ID INDEPENDIENTE PARA HONORARIOS)
@@ -685,6 +688,9 @@ export default function App() {
   const itemDropdownRefs = useRef([]);
   const saveTimerRef = useRef(null);
   const hidratandoRef = useRef(false);
+
+  // Hay nube solo si Firebase está configurado y aceptó la conexión
+  const nubeActiva = Boolean(db && fbUser?.uid && fbUser.uid !== 'local_fallback');
 
   const mostrarToast = (msg, tipo = 'ok') => {
     setToast({ msg, tipo });
@@ -1808,7 +1814,7 @@ export default function App() {
   if (!currentAccount) {
     return (
       <AuthPortalHonorarios
-        fbUser={fbUser}
+        nubeActiva={nubeActiva}
         registeredUsers={registeredUsers}
         claveMaestra={claveMaestra}
         onRegisterLocal={(nueva) => {
@@ -1911,9 +1917,19 @@ export default function App() {
                 <span>·</span>
                 <span className="inline-flex items-center gap-1">
                   {syncState === 'guardando' && <Cloud className="w-3 h-3 text-neutral-200 animate-pulse" />}
-                  {syncState === 'sincronizado' && <CheckCircle2 className="w-3 h-3 text-neutral-300" />}
-                  {syncState === 'error' && <AlertTriangle className="w-3 h-3 text-neutral-300" />}
-                  {syncState === 'guardando' ? 'Guardando...' : 'Sincronizado'}
+                  {syncState === 'sincronizado' && nubeActiva && <CheckCircle2 className="w-3 h-3 text-neutral-300" />}
+                  {(syncState === 'error' || (syncState === 'sincronizado' && !nubeActiva)) && (
+                    <AlertTriangle className="w-3 h-3 text-amber-400" />
+                  )}
+                  {syncState === 'guardando'
+                    ? 'Guardando...'
+                    : syncState === 'error'
+                    ? 'No se pudo guardar en la nube'
+                    : nubeActiva
+                    ? 'Sincronizado'
+                    : db
+                    ? 'Sin conexión a la nube'
+                    : 'Guardado solo en este navegador'}
                 </span>
               </div>
             </div>
@@ -4339,7 +4355,7 @@ export default function App() {
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 print:hidden">
           <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden shadow-xl text-xs">
             <div className="flex items-center justify-between px-5 py-3.5 border-b shrink-0">
-              <h3 className="font-extrabold text-sm">Mis Presupuestos de Honorarios en la Nube</h3>
+              <h3 className="font-extrabold text-sm">{nubeActiva ? 'Mis Presupuestos de Honorarios en la Nube' : 'Mis Presupuestos de Honorarios'}</h3>
               <button type="button" onClick={() => setModalMisPropuestasOpen(false)}>
                 <X className="w-5 h-5" />
               </button>
@@ -4412,7 +4428,7 @@ export default function App() {
 // ============================================================================
 // PORTAL DE INGRESO SOBRIO (SIN PESTAÑA ADMINISTRADOR — ACCESO OCULTO POR CORREO)
 // ============================================================================
-function AuthPortalHonorarios({ fbUser, registeredUsers, claveMaestra, onRegisterLocal, onLoginSuccess }) {
+function AuthPortalHonorarios({ nubeActiva, registeredUsers, claveMaestra, onRegisterLocal, onLoginSuccess }) {
   const [registro, setRegistro] = useState(false);
   const [nombre, setNombre] = useState('');
   const [email, setEmail] = useState(() => {
@@ -4423,6 +4439,7 @@ function AuthPortalHonorarios({ fbUser, registeredUsers, claveMaestra, onRegiste
     }
   });
   const [password, setPassword] = useState('');
+  const [verClave, setVerClave] = useState(false);
   const [recordarSesion, setRecordarSesion] = useState(true);
   const [err, setErr] = useState('');
 
@@ -4493,7 +4510,7 @@ function AuthPortalHonorarios({ fbUser, registeredUsers, claveMaestra, onRegiste
       finalizarIngreso(nueva, false);
     } else {
       if (!existe) {
-        setErr('Cuenta no encontrada. Seleccioná "Crear cuenta" para registrarte.');
+        setErr('Cuenta no encontrada. Tocá "Crear cuenta" para registrarte.');
         return;
       }
       if (existe.passwordHash && existe.passwordHash !== hashClaveSimple(password)) {
@@ -4504,100 +4521,142 @@ function AuthPortalHonorarios({ fbUser, registeredUsers, claveMaestra, onRegiste
     }
   };
 
+  const irA = (crearCuenta) => {
+    setRegistro(crearCuenta);
+    setErr('');
+  };
+
+  const claseEtiqueta = 'block text-sm font-semibold text-slate-900 mb-1.5';
+  const claseCampo =
+    'w-full h-12 rounded-xl border border-slate-400 bg-white px-3.5 text-base text-slate-900 focus:outline-none focus:border-slate-900 focus:ring-2 focus:ring-amber-400';
+
   return (
-    <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-white rounded-3xl p-7 shadow-2xl border border-slate-200 space-y-5">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-slate-950 text-white flex items-center justify-center">
-            <Building2 className="w-5 h-5" />
-          </div>
-          <div>
-            <h1 className="font-extrabold text-slate-950 text-base">Presupuestador de Honorarios</h1>
-            <p className="text-xs text-slate-500">Arquitectura · U.I. / USD / U.R.</p>
-          </div>
-        </div>
+    <div className="ingreso relative min-h-screen bg-white lg:bg-[#1a1513] text-slate-900">
+      <div
+        aria-hidden="true"
+        className="h-[30vh] min-h-[180px] max-h-[300px] lg:fixed lg:inset-0 lg:h-auto lg:max-h-none bg-[#5a3423] bg-cover bg-[position:40%_82%] lg:bg-[position:0%_60%]"
+        style={{ backgroundImage: `url(${fondoIngreso})` }}
+      >
+        <div className="hidden lg:block absolute inset-0 bg-[linear-gradient(to_bottom,rgba(18,12,10,.82),rgba(18,12,10,.5)_24%,transparent_42%)]" />
+      </div>
 
-        <div className="grid grid-cols-2 bg-slate-100 p-1 rounded-xl text-xs font-bold">
-          <button
-            type="button"
-            onClick={() => {
-              setRegistro(false);
-              setErr('');
-            }}
-            className={`py-2 rounded-lg transition ${
-              !registro ? 'bg-slate-950 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Ingresar
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setRegistro(true);
-              setErr('');
-            }}
-            className={`py-2 rounded-lg transition ${
-              registro ? 'bg-slate-950 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Crear cuenta
-          </button>
-        </div>
+      <div className="relative lg:min-h-screen lg:grid lg:grid-cols-[1fr_440px] lg:gap-10 lg:pl-14 lg:pr-[7vw] lg:py-8">
+        <p className="hidden lg:block self-start pt-4 text-white font-bold tracking-tight leading-[1.04] text-[clamp(36px,3.6vw,60px)] max-w-[13em] [text-wrap:balance]">
+          Presupuestá tus honorarios, del anteproyecto a la obra.
+        </p>
 
-        <form onSubmit={handleSubmit} autoComplete="on" className="space-y-3">
-          {registro && (
-            <input
-              type="text"
-              name="organization"
-              autoComplete="organization"
-              placeholder="Nombre o Estudio de Arquitectura"
-              value={nombre}
-              onChange={(e) => setNombre(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:border-slate-900"
-            />
-          )}
-          <input
-            type="text"
-            name="username"
-            autoComplete="username"
-            placeholder="Usuario"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:border-slate-900"
-          />
-          <input
-            type="password"
-            name="password"
-            autoComplete={registro ? 'new-password' : 'current-password'}
-            placeholder="Contraseña"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:border-slate-900"
-          />
-          <label className="flex items-center gap-2 text-xs text-slate-600 cursor-pointer select-none pt-0.5">
-            <input
-              type="checkbox"
-              checked={recordarSesion}
-              onChange={(e) => setRecordarSesion(e.target.checked)}
-              className="rounded accent-slate-950"
-            />
-            <span>Mantener sesión iniciada en este equipo</span>
-          </label>
-          {err && (
-            <div className="text-xs text-slate-800 bg-slate-100 border border-slate-300 rounded-xl px-3 py-2 font-semibold">
-              {err}
+        <div className="-mt-7 lg:mt-0 lg:self-center w-full bg-white rounded-t-3xl lg:rounded-3xl px-6 pt-8 pb-8 lg:px-9">
+          <div className="max-w-md mx-auto">
+            <div className="flex items-center gap-3">
+              <div className="w-[42px] h-[42px] shrink-0 rounded-xl bg-[#f6b20a] flex items-center justify-center">
+                <Building2 className="w-[22px] h-[22px]" />
+              </div>
+              <span className="font-bold text-lg leading-tight">Presupuestador de Honorarios</span>
             </div>
-          )}
-          <button
-            type="submit"
-            className="w-full py-2.5 rounded-xl bg-slate-950 hover:bg-slate-800 text-white font-bold text-sm transition"
-          >
-            {registro ? 'Crear cuenta' : 'Ingresar'}
-          </button>
-        </form>
 
-        <div className="text-[11px] text-slate-400 text-center">
-          Nube: {fbUser?.uid ? 'Activa' : 'Local'}
+            <h1 className="mt-7 mb-5 text-[27px] leading-[1.15] font-bold tracking-tight [text-wrap:balance]">
+              {registro ? 'Creá tu cuenta' : 'Entrá a tu cuenta'}
+            </h1>
+
+            {!nubeActiva && (
+              <div className="text-sm text-amber-900 bg-amber-50 border border-amber-300 rounded-xl px-3.5 py-2.5 mb-5 font-semibold">
+                {db
+                  ? 'No se pudo conectar con la nube. Revisá tu conexión y volvé a cargar la página.'
+                  : 'Sin conexión a la nube: lo que cargues queda solo en este navegador.'}
+              </div>
+            )}
+
+            <form onSubmit={handleSubmit} autoComplete="on" className="space-y-4">
+              {registro && (
+                <div>
+                  <label htmlFor="ingreso-nombre" className={claseEtiqueta}>
+                    Nombre o estudio de arquitectura
+                  </label>
+                  <input
+                    id="ingreso-nombre"
+                    type="text"
+                    name="organization"
+                    autoComplete="organization"
+                    value={nombre}
+                    onChange={(e) => setNombre(e.target.value)}
+                    className={claseCampo}
+                  />
+                </div>
+              )}
+              <div>
+                <label htmlFor="ingreso-usuario" className={claseEtiqueta}>
+                  Usuario
+                </label>
+                <input
+                  id="ingreso-usuario"
+                  type="text"
+                  name="username"
+                  autoCapitalize="none"
+                  autoComplete="username"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  className={claseCampo}
+                />
+              </div>
+              <div>
+                <label htmlFor="ingreso-clave" className={claseEtiqueta}>
+                  Contraseña
+                </label>
+                <div className="relative">
+                  <input
+                    id="ingreso-clave"
+                    type={verClave ? 'text' : 'password'}
+                    name="password"
+                    autoComplete={registro ? 'new-password' : 'current-password'}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className={`${claseCampo} pr-12`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setVerClave((v) => !v)}
+                    aria-label={verClave ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                    className="absolute inset-y-0 right-0 w-12 flex items-center justify-center text-slate-600 hover:text-slate-900"
+                  >
+                    {verClave ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+                  </button>
+                </div>
+              </div>
+              <label className="flex items-center gap-2.5 text-sm text-slate-700 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={recordarSesion}
+                  onChange={(e) => setRecordarSesion(e.target.checked)}
+                  className="w-4 h-4 rounded accent-slate-900"
+                />
+                <span>Mantener sesión iniciada en este equipo</span>
+              </label>
+              <div aria-live="polite">
+                {err && (
+                  <div className="text-sm text-red-900 bg-red-50 border border-red-300 rounded-xl px-3.5 py-2.5 font-semibold">
+                    {err}
+                  </div>
+                )}
+              </div>
+              <button
+                type="submit"
+                className="w-full h-[52px] rounded-xl bg-[#f6b20a] hover:bg-[#ffc02e] text-slate-900 font-bold text-base transition focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 focus-visible:ring-offset-2"
+              >
+                {registro ? 'Crear cuenta' : 'Ingresar'}
+              </button>
+            </form>
+
+            <p className="mt-6 text-center text-[15px] text-slate-600">
+              {registro ? '¿Ya tenés cuenta? ' : '¿Primera vez? '}
+              <button
+                type="button"
+                onClick={() => irA(!registro)}
+                className="py-1 font-semibold text-blue-800 hover:underline"
+              >
+                {registro ? 'Ingresar' : 'Crear cuenta'}
+              </button>
+            </p>
+          </div>
         </div>
       </div>
     </div>
