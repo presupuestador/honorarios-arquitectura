@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import fondoIngreso from './ingreso-honorarios.jpg';
 import { INITIAL_RUBROS } from './matriz.js';
+import TextoEditable from './TextoEditable.jsx';
 import {
   db,
   refMatriz,
@@ -551,6 +552,9 @@ function comprimirLogo(file) {
 // ============================================================================
 // COMPONENTE PRINCIPAL APP
 // ============================================================================
+const CLASE_TITULO_NOTAS =
+  'font-extrabold text-slate-800 border-b border-slate-300 pt-2 pb-0.5 uppercase text-[10.5px] break-after-avoid';
+
 const ESTUDIO_VACIO = { arquitectoFirma: '', cuentaBanco: '', whatsapp: '', logoUrl: '' };
 
 export default function App() {
@@ -610,7 +614,8 @@ export default function App() {
 
   // 7 Gastos fijos configurables + textos Sección 4
   const [gastos, setGastos] = useState(INITIAL_GASTOS_CONFIG);
-  const [descProyecto, setDescProyecto] = useState(INITIAL_DESCRIPCION_PROYECTO);
+  // Segmentos de la hoja que el arquitecto cambió en este presupuesto; los demás son automáticos
+  const [segmentos, setSegmentos] = useState({});
   const [textoSeccion4Personalizado, setTextoSeccion4Personalizado] = useState('');
 
   // Modales
@@ -843,7 +848,12 @@ export default function App() {
     setItemsCotizados(Array.isArray(prop.itemsCotizados) ? prop.itemsCotizados : []);
     setEtapasActivas(prop.etapasActivas || { e1: true, e2: true, e3: true, e4: true });
     setGastos(prop.gastos ? { ...INITIAL_GASTOS_CONFIG, ...prop.gastos } : INITIAL_GASTOS_CONFIG);
-    setDescProyecto(prop.descProyecto ?? INITIAL_DESCRIPCION_PROYECTO);
+    const descAnterior = prop.descProyecto?.trim();
+    setSegmentos(
+      prop.segmentos ??
+        // Presupuestos de antes: la descripción del proyecto era un campo aparte
+        (descAnterior && descAnterior !== INITIAL_DESCRIPCION_PROYECTO ? { proyecto: descAnterior } : {})
+    );
     setTextoSeccion4Personalizado(prop.textoSeccion4Personalizado ?? '');
     setTimeout(() => {
       hidratandoRef.current = false;
@@ -862,7 +872,7 @@ export default function App() {
       itemsCotizados: [],
       etapasActivas: { e1: true, e2: true, e3: true, e4: true },
       gastos: INITIAL_GASTOS_CONFIG,
-      descProyecto: INITIAL_DESCRIPCION_PROYECTO,
+      segmentos: {},
       textoSeccion4Personalizado: '',
       updatedAt: new Date().toISOString()
     });
@@ -905,13 +915,14 @@ export default function App() {
         itemsCotizados,
         etapasActivas,
         gastos,
-        descProyecto,
+        segmentos,
         textoSeccion4Personalizado,
         updatedAt: new Date().toISOString()
       };
 
       try {
-        await setDoc(doc(refPresupuestos(uid), activePropId), payload, { merge: true });
+        // mergeFields reemplaza cada campo entero: así también se borra un segmento que volvió al recomendado
+        await setDoc(doc(refPresupuestos(uid), activePropId), payload, { mergeFields: Object.keys(payload) });
         // Si mientras tanto se siguió escribiendo, falta guardar lo nuevo
         if (!guardadoPendienteRef.current) setSyncState('sincronizado');
       } catch {
@@ -931,7 +942,7 @@ export default function App() {
     itemsCotizados,
     etapasActivas,
     gastos,
-    descProyecto,
+    segmentos,
     textoSeccion4Personalizado
   ]);
 
@@ -1293,8 +1304,8 @@ export default function App() {
     return cats.length ? cats.join(' + ') : 'TRAMITE';
   }, [itemsCalculados]);
 
-  // Generador automático de la Sección 4
-  const borradorAutoSeccion4 = useMemo(() => {
+  // Textos automáticos de la última sección: cada línea tiene un id fijo y se edita por separado
+  const bloquesNotas = useMemo(() => {
     const clasificarRubro = (it) => {
       const cat = normalizarTexto(it?.rubro?.categoria);
       const nom = normalizarTexto(it?.rubro?.nombre);
@@ -1352,59 +1363,155 @@ export default function App() {
       (etapasActivas.e3 ? p3 : 0) +
       (etapasActivas.e4 ? p4 : 0);
 
-    let txt = '[FORMA DE PAGO]\n';
-    txt += tieneObra
-      ? '• 50 % al confirmar cada etapa, 50 % al terminar la misma.\n'
-      : '• 50 % al confirmar el presupuesto, 40 % al presentar el trámite ante los organismos y 10 % al aprobarse.\n';
     const datosContactoCobro = [
       estudio.cuentaBanco?.trim() ? `Cuenta: ${estudio.cuentaBanco.trim()}` : '',
       estudio.whatsapp?.trim() ? `WhatsApp: ${estudio.whatsapp.trim()}` : ''
     ]
       .filter(Boolean)
-      .join(' | ');
-    txt += `• Para ajuste de pagos se toma como referencia la Unidad Indexada del día (${fmtFecha(fechaPresupuesto)}) — COTIZACIÓN U.I.: $ ${cotizaciones.ui} | DÓLAR BROU: $ ${cotizaciones.usdBrou}${datosContactoCobro ? ` | ${datosContactoCobro}` : ''}\n`;
-    txt += '• Los gastos extras y municipales están sujetos a liquidación por parte de los organismos, pagando los mismos en red de cobranza.\n';
+      .map((dato) => ` | ${dato}`)
+      .join('');
+
+    const bloques = [
+      {
+        titulo: 'Forma de pago',
+        lineas: [
+          {
+            id: 'pago',
+            texto: tieneObra
+              ? '• 50 % al confirmar cada etapa, 50 % al terminar la misma.'
+              : '• 50 % al confirmar el presupuesto, 40 % al presentar el trámite ante los organismos y 10 % al aprobarse.'
+          },
+          {
+            id: 'pago_ajuste',
+            texto: '• Para ajuste de pagos se toma como referencia la Unidad Indexada del día',
+            fijo: `(${fmtFecha(fechaPresupuesto)}) — COTIZACIÓN U.I.: $ ${cotizaciones.ui} | DÓLAR BROU: $ ${cotizaciones.usdBrou}${datosContactoCobro}`
+          },
+          {
+            id: 'pago_gastos',
+            texto: '• Los gastos extras y municipales están sujetos a liquidación por parte de los organismos, pagando los mismos en red de cobranza.'
+          },
+          ...(tieneObra
+            ? [
+                {
+                  id: 'pago_recalculo',
+                  texto: '• De existir una diferencia importante entre el costo estimado y el costo real cotizado por las empresas, a solicitud del cliente se pueden recalcular los honorarios para asimilarlos a los precios obtenidos para la realización de la obra, incluso considerando la realización de la obra en etapas.'
+                }
+              ]
+            : [])
+        ]
+      }
+    ];
 
     if (tieneObra) {
-      txt += '• De existir una diferencia importante entre el costo estimado y el costo real cotizado por las empresas, a solicitud del cliente se pueden recalcular los honorarios para asimilarlos a los precios obtenidos para la realización de la obra, incluso considerando la realización de la obra en etapas.\n\n';
-      txt += `[DESCRIPCIÓN DE PROYECTO]\n${descProyecto || INITIAL_DESCRIPCION_PROYECTO}\n\n`;
-      txt += `[DESCRIPCIÓN DE ETAPAS]\nEl porcentaje junto a cada etapa es su parte del honorario completo de obra. Los porcentajes sobre el costo de obra son antes de descuentos y suman ${fmtPctCorto(pTot)}.\n`;
-      const tituloEtapa = (nombre, k, pctObra, tiempo) => {
-        const { comun, porRubro } = repartoEtapas[k];
-        return `[${nombre}${comun ? ` (${comun})` : ''} · ${fmtPctCorto(pctObra)} del costo de obra · Tiempo estimado: ${tiempo}]\n${
-          comun ? '' : `Parte del honorario por rubro: ${porRubro}\n`
-        }`;
+      const etapa = (id, nombre, k, pctObra, tiempo, texto) => {
+        const { corresponde, comun, porRubro } = repartoEtapas[k];
+        if (!etapasActivas[id] || !corresponde) return [];
+        return [
+          {
+            nombre,
+            titulo: `${nombre}${comun ? ` (${comun})` : ''} · ${fmtPctCorto(pctObra)} del costo de obra`,
+            tiempo: { id: `${id}_tiempo`, nombre: `tiempo estimado de ${nombre}`, texto: tiempo },
+            aclaracion: comun ? '' : `Parte del honorario por rubro: ${porRubro}`,
+            lineas: [{ id, texto }]
+          }
+        ];
       };
-      if (etapasActivas.e1 && repartoEtapas.pAnte.corresponde) {
-        txt += `${tituloEtapa('Anteproyecto', 'pAnte', p1, '15 días')}Se realizará una propuesta arquitectónica de acuerdo a las afectaciones normativas vigentes. Se entregarán planos a escala 1/100 en formato papel y digital PDF. Incluye fachadas, cortes y plantas (no incluye perspectivas). Esta etapa no incluye el relevamiento ni digitalización de lo existente.\n`;
-      }
-      if (etapasActivas.e3 && repartoEtapas.pEjec.corresponde) {
-        txt += `${tituloEtapa('Proyecto Ejecutivo', 'pEjec', p3, '30 días')}Consiste en la confección de los recaudos necesarios para la realización y cotización de la obra: Memoria constructiva, Planos generales, Albañilería esc. 1:50, Sanitarias esc. 1:50, Anteproyecto Eléctricas esc. 1:50 y Planillas de carpinterías, cocina y baños esc. 1:20.\n`;
-      }
-      if (etapasActivas.e2 && repartoEtapas.pPerm.corresponde) {
-        txt += `${tituloEtapa('Permiso ante organismos', 'pPerm', p2, 'presentación 15 días')}Incluye presentación y seguimiento del permiso de construcción ante organismos públicos: Planos Municipales, planos BPS, formularios, Albañilería esc. 1:100 e Instalaciones Sanitarias esc. 1:100.\n`;
-      }
-      if (etapasActivas.e4 && repartoEtapas.pDir.corresponde) {
-        txt += `${tituloEtapa('Dirección de Obra', 'pDir', p4, '3 meses de obra')}Seguimiento y control de ejecución de obra y ajustes de proyecto sobre variantes que puedan surgir. Se estima una (1) visita por semana a obra.\n`;
-      }
-      txt += '\n[GASTOS EXTRAS Y NOTAS DE OBRA]\n• Gastos extras: Gestoría para tramitación en BPS, planos, timbres, perspectivas (USD 100 c/u), costos de organismos públicos, certificados notariales y asesores de estructura / hidráulico.\n• NOTA 1: En caso de actividad comercial no incluye habilitaciones de funcionamiento ni de bomberos.\n• NOTA 2: El titular deberá presentar Certificado Notarial y Tributos Municipales al día.\n';
+      bloques.push(
+        { titulo: 'Descripción de proyecto', lineas: [{ id: 'proyecto', texto: INITIAL_DESCRIPCION_PROYECTO }] },
+        {
+          titulo: 'Descripción de etapas',
+          lineas: [
+            {
+              id: 'etapas',
+              texto: 'El porcentaje junto a cada etapa es su parte del honorario completo de obra.',
+              fijo: `Los porcentajes sobre el costo de obra son antes de descuentos y suman ${fmtPctCorto(pTot)}.`
+            }
+          ]
+        },
+        ...etapa('e1', 'Anteproyecto', 'pAnte', p1, '15 días', 'Se realizará una propuesta arquitectónica de acuerdo a las afectaciones normativas vigentes. Se entregarán planos a escala 1/100 en formato papel y digital PDF. Incluye fachadas, cortes y plantas (no incluye perspectivas). Esta etapa no incluye el relevamiento ni digitalización de lo existente.'),
+        ...etapa('e3', 'Proyecto Ejecutivo', 'pEjec', p3, '30 días', 'Consiste en la confección de los recaudos necesarios para la realización y cotización de la obra: Memoria constructiva, Planos generales, Albañilería esc. 1:50, Sanitarias esc. 1:50, Anteproyecto Eléctricas esc. 1:50 y Planillas de carpinterías, cocina y baños esc. 1:20.'),
+        ...etapa('e2', 'Permiso ante organismos', 'pPerm', p2, 'presentación 15 días', 'Incluye presentación y seguimiento del permiso de construcción ante organismos públicos: Planos Municipales, planos BPS, formularios, Albañilería esc. 1:100 e Instalaciones Sanitarias esc. 1:100.'),
+        ...etapa('e4', 'Dirección de Obra', 'pDir', p4, '3 meses de obra', 'Seguimiento y control de ejecución de obra y ajustes de proyecto sobre variantes que puedan surgir. Se estima una (1) visita por semana a obra.'),
+        {
+          titulo: 'Gastos extras y notas de obra',
+          lineas: [
+            {
+              id: 'obra_gastos',
+              texto: '• Gastos extras: Gestoría para tramitación en BPS, planos, timbres, perspectivas (USD 100 c/u), costos de organismos públicos, certificados notariales y asesores de estructura / hidráulico.'
+            },
+            {
+              id: 'obra_nota1',
+              texto: '• NOTA 1: En caso de actividad comercial no incluye habilitaciones de funcionamiento ni de bomberos.'
+            },
+            {
+              id: 'obra_nota2',
+              texto: '• NOTA 2: El titular deberá presentar Certificado Notarial y Tributos Municipales al día.'
+            }
+          ]
+        }
+      );
     }
     if (tieneDNB) {
-      txt += '\n[NOTAS CORRESPONDIENTES A DIRECCIÓN NACIONAL DE BOMBEROS (DNB)]\n• Gastos extras son estimados; dependen de la cantidad de personas a capacitar y la categoría del establecimiento, sujeto a liquidación por Bomberos.\n• No incluye asesores extras ni plan de evacuación. El titular deberá presentar Cédula, boleta de extintores, medidas de detección y Firma técnica (Form. A4) de Electricista autorizado por UTE.\n';
+      bloques.push({
+        titulo: 'Notas correspondientes a Dirección Nacional de Bomberos (DNB)',
+        lineas: [
+          {
+            id: 'dnb_gastos',
+            texto: '• Gastos extras son estimados; dependen de la cantidad de personas a capacitar y la categoría del establecimiento, sujeto a liquidación por Bomberos.'
+          },
+          {
+            id: 'dnb_titular',
+            texto: '• No incluye asesores extras ni plan de evacuación. El titular deberá presentar Cédula, boleta de extintores, medidas de detección y Firma técnica (Form. A4) de Electricista autorizado por UTE.'
+          }
+        ]
+      });
     }
     if (tieneBPS) {
-      txt += '\n[NOTAS CORRESPONDIENTES A LA GESTIÓN ANTE BPS]\n• El cálculo final de jornales será definido por BPS. El titular deberá presentar Minuta notarial según modelo BPS y Cédula. Se entregan formularios F1, F3 y F6 con firma técnica.\n• IMPORTANTE: EN LOS HONORARIOS NO SE INCLUYE GESTORÍA ANTE BPS.\n';
+      bloques.push({
+        titulo: 'Notas correspondientes a la gestión ante BPS',
+        lineas: [
+          {
+            id: 'bps_jornales',
+            texto: '• El cálculo final de jornales será definido por BPS. El titular deberá presentar Minuta notarial según modelo BPS y Cédula. Se entregan formularios F1, F3 y F6 con firma técnica.'
+          },
+          { id: 'bps_gestoria', texto: '• IMPORTANTE: EN LOS HONORARIOS NO SE INCLUYE GESTORÍA ANTE BPS.' }
+        ]
+      });
     }
     if (tieneRegu) {
-      txt += '\n[NOTAS CORRESPONDIENTES A REGULARIZACIÓN MUNICIPAL (INTENDENCIA)]\n• De no cumplir con normativas municipales se solicitará tolerancia con los recargos que la Intendencia disponga. El titular deberá presentar Minuta notarial y Tributos municipales al día. NO INCLUYE ASESORES.\n';
+      bloques.push({
+        titulo: 'Notas correspondientes a regularización municipal (Intendencia)',
+        lineas: [
+          {
+            id: 'regularizacion',
+            texto: '• De no cumplir con normativas municipales se solicitará tolerancia con los recargos que la Intendencia disponga. El titular deberá presentar Minuta notarial y Tributos municipales al día. NO INCLUYE ASESORES.'
+          }
+        ]
+      });
     }
     if (tieneHF) {
-      txt += '\n[NOTAS CORRESPONDIENTES A HABILITACIÓN DE FUNCIONAMIENTO COMERCIAL]\n• El titular deberá presentar Minuta notarial, Tributos municipales al día y Contrato con empresa recolectora de residuos comerciales.\n';
+      bloques.push({
+        titulo: 'Notas correspondientes a habilitación de funcionamiento comercial',
+        lineas: [
+          {
+            id: 'habilitacion',
+            texto: '• El titular deberá presentar Minuta notarial, Tributos municipales al día y Contrato con empresa recolectora de residuos comerciales.'
+          }
+        ]
+      });
     }
     if (tieneTram) {
-      txt += '\n[NOTAS DE TRÁMITES TÉCNICOS Y DIGITALIZACIÓN]\n• El titular deberá presentar planos antecedentes registrados en BPS o Intendencia y Tributos municipales al día. Plazo estimado: 10 a 15 días hábiles.\n';
+      bloques.push({
+        titulo: 'Notas de trámites técnicos y digitalización',
+        lineas: [
+          {
+            id: 'tramite',
+            texto: '• El titular deberá presentar planos antecedentes registrados en BPS o Intendencia y Tributos municipales al día. Plazo estimado: 10 a 15 días hábiles.'
+          }
+        ]
+      });
     }
-    return txt.trim();
+    return bloques;
   }, [
     itemsCalculados,
     itemsObraReforma,
@@ -1414,8 +1521,7 @@ export default function App() {
     fechaPresupuesto,
     cotizaciones,
     estudio.cuentaBanco,
-    estudio.whatsapp,
-    descProyecto
+    estudio.whatsapp
   ]);
 
   const tituloProfesional = estudio.arquitectoFirma ? obtenerTituloProfesional(estudio.arquitectoFirma) : '';
@@ -1429,9 +1535,34 @@ export default function App() {
   const cambiarDetalleItem = (id, detalle) =>
     setItemsCotizados((prev) => prev.map((x) => (x.id === id ? { ...x, detalle } : x)));
 
-  const textoFinalSeccion4 = textoSeccion4Personalizado.trim()
-    ? textoSeccion4Personalizado
-    : borradorAutoSeccion4;
+  // Lo calculado no se escribe a mano en la hoja: se cambia donde se carga
+  const botonIr = (destino, texto) => (
+    <button
+      type="button"
+      onClick={() => {
+        setPestana(destino);
+        window.scrollTo(0, 0);
+      }}
+      className="print:hidden shrink-0 underline font-semibold normal-case text-[11px] text-slate-700 hover:text-slate-950"
+    >
+      {texto}
+    </button>
+  );
+
+  const guardarSegmento = (id, texto) =>
+    setSegmentos(({ [id]: _anterior, ...resto }) => (texto === undefined ? resto : { ...resto, [id]: texto }));
+
+  const segmentoEditable = ({ id, texto, fijo }, etiqueta, props) => (
+    <TextoEditable
+      key={id}
+      etiqueta={etiqueta}
+      valor={segmentos[id] ?? texto}
+      recomendado={texto}
+      fijo={fijo}
+      onGuardar={(nuevo) => guardarSegmento(id, nuevo)}
+      {...props}
+    />
+  );
 
   const propuestasPendientesCount = useMemo(
     () => propuestasMatriz.filter((p) => p.status === 'PENDIENTE').length,
@@ -1745,7 +1876,7 @@ export default function App() {
       itemsCotizados: [],
       etapasActivas: { e1: true, e2: true, e3: true, e4: true },
       gastos: INITIAL_GASTOS_CONFIG,
-      descProyecto: INITIAL_DESCRIPCION_PROYECTO,
+      segmentos: {},
       textoSeccion4Personalizado: '',
       updatedAt: new Date().toISOString()
     };
@@ -2979,64 +3110,9 @@ export default function App() {
                     </button>
                   </div>
                 )}
-                <details className="rounded-lg border border-neutral-200 px-3 py-2">
-                  <summary className="cursor-pointer font-semibold text-neutral-800">Editar detalle de rubros, descripción y notas</summary>
-                  <div className="space-y-3 pt-3">
-                    {itemsCalculados.map((it) => (
-                      <div key={it.id} className="space-y-1">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <label htmlFor={`detalle-${it.id}`} className="font-semibold text-neutral-700">
-                            Detalle de {it.rubro?.nombre}
-                          </label>
-                          {it.detalleFinal !== (it.rubro?.detalle ?? '') && (
-                            <button
-                              type="button"
-                              onClick={() => cambiarDetalleItem(it.id, undefined)}
-                              className="px-2.5 py-1 rounded-lg border border-neutral-300 bg-neutral-50 hover:bg-neutral-100 font-semibold"
-                            >
-                              Volver al recomendado
-                            </button>
-                          )}
-                        </div>
-                        <textarea
-                          id={`detalle-${it.id}`}
-                          rows={2}
-                          value={it.detalleFinal}
-                          onChange={(e) => cambiarDetalleItem(it.id, e.target.value)}
-                          className="w-full rounded-lg border border-neutral-300 p-2.5"
-                        />
-                      </div>
-                    ))}
-                    <label className="block space-y-1">
-                      <span className="font-semibold text-neutral-700">Descripción del proyecto</span>
-                      <textarea
-                        rows={3}
-                        value={descProyecto}
-                        onChange={(e) => setDescProyecto(e.target.value)}
-                        className="w-full rounded-lg border border-neutral-300 p-2.5"
-                      />
-                    </label>
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <label htmlFor="texto-seccion-4" className="font-semibold text-neutral-700">
-                        Texto de la sección {numSeccionNotas} (los títulos entre [CORCHETES] salen destacados)
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => setTextoSeccion4Personalizado('')}
-                        className="px-2.5 py-1 rounded-lg border border-neutral-300 bg-neutral-50 hover:bg-neutral-100 font-semibold"
-                      >
-                        Volver al texto automático
-                      </button>
-                    </div>
-                    <textarea
-                      id="texto-seccion-4"
-                      rows={12}
-                      value={textoFinalSeccion4}
-                      onChange={(e) => setTextoSeccion4Personalizado(e.target.value)}
-                      className="w-full rounded-lg border border-neutral-300 p-2.5 font-mono text-[11px]"
-                    />
-                  </div>
-                </details>
+                <p className="text-neutral-700">
+                  Tocá un lápiz en la hoja para cambiar solo ese texto. Los lápices no salen en el PDF.
+                </p>
               </section>
             )}
           </>
@@ -3047,6 +3123,7 @@ export default function App() {
           HOJA DE IMPRESIÓN PDF PROFESIONAL
       ==================================================================== */}
       <div
+        key={activePropId}
         className={`${
           pestana === 'impresion' && !isAdminSession ? 'block' : 'hidden'
         } print:block max-w-4xl mx-auto p-6 text-slate-900 bg-white text-xs shadow-lg mb-8 print:shadow-none print:mb-0`}
@@ -3080,6 +3157,7 @@ export default function App() {
           <div>
             <div><strong>CLIENTE:</strong> {cliente.nombre || '—'}</div>
             <div><strong>UBICACIÓN:</strong> {cliente.ubicacion || '—'}</div>
+            {botonIr('datos', 'Cambiar en Datos de obra')}
           </div>
           <div className="text-right">
             <div>
@@ -3096,8 +3174,9 @@ export default function App() {
         </div>
 
         <div className="mt-4">
-          <div className="bg-slate-200 px-2.5 py-1.5 font-extrabold uppercase text-[11px]">
+          <div className="bg-slate-200 px-2.5 py-1.5 font-extrabold uppercase text-[11px] flex items-center justify-between gap-3">
             1. Detalle de Rubros Cotizados
+            {botonIr('presupuesto', 'Cambiar en Presupuesto')}
           </div>
           <table className="w-full border-collapse mt-1">
             <thead>
@@ -3113,9 +3192,13 @@ export default function App() {
                 <tr key={it.id} className="align-top break-inside-avoid">
                   <td className="py-1.5 pr-3">
                     <div className="font-semibold uppercase">{it.rubro?.nombre}</div>
-                    {it.detalleFinal.trim() && (
-                      <div className="text-[10.5px] leading-snug text-slate-600 whitespace-pre-line">{it.detalleFinal.trim()}</div>
-                    )}
+                    <TextoEditable
+                      etiqueta={`detalle de ${it.rubro?.nombre}`}
+                      valor={it.detalleFinal}
+                      recomendado={it.rubro?.detalle}
+                      onGuardar={(nuevo) => cambiarDetalleItem(it.id, nuevo)}
+                      className="text-[10.5px] leading-snug text-slate-600"
+                    />
                     {itemsObraReforma.includes(it) && (
                       <div className="text-[10.5px] leading-snug text-slate-800 mt-0.5">
                         {ETAPAS.filter((e) => etapasActivas[e.activa] && etapasDeRubro(it.rubro)[e.k] > 0)
@@ -3161,8 +3244,9 @@ export default function App() {
 
         {hayEtapas && (
           <div className="mt-4">
-            <div className="bg-slate-200 px-2.5 py-1.5 font-extrabold uppercase text-[11px]">
+            <div className="bg-slate-200 px-2.5 py-1.5 font-extrabold uppercase text-[11px] flex items-center justify-between gap-3">
               2. Desglose por Etapas (Obra / Reforma)
+              {botonIr('presupuesto', 'Cambiar en Presupuesto')}
             </div>
             <table className="w-full border-collapse mt-1">
               <thead>
@@ -3198,8 +3282,9 @@ export default function App() {
 
         {hayGastos && (
           <div className="mt-4">
-            <div className="bg-slate-200 px-2.5 py-1.5 font-extrabold uppercase text-[11px]">
-              {numSeccionGastos}. Gastos Fijos y Tasas Estimadas ante Organismos
+            <div className="bg-slate-200 px-2.5 py-1.5 font-extrabold uppercase text-[11px] flex items-center justify-between gap-3">
+              <span>{numSeccionGastos}. Gastos Fijos y Tasas Estimadas ante Organismos</span>
+              {botonIr('presupuesto', 'Cambiar en Presupuesto')}
             </div>
             <table className="w-full border-collapse mt-1">
               <tbody className="divide-y divide-slate-200">
@@ -3244,28 +3329,55 @@ export default function App() {
             {numSeccionNotas}. Forma de Pago, Descripción de Proyecto, Etapas y Notas de la Gestión
           </div>
           <div className="space-y-1.5">
-            {textoFinalSeccion4.split(/\r?\n/).map((linea, idx) => {
-              const t = linea.trim();
-              if (!t) return null;
-              if (t.startsWith('[') && t.endsWith(']')) {
+            {textoSeccion4Personalizado.trim() ? (
+              // Presupuestos de antes, con toda la sección escrita a mano en un solo texto
+              <TextoEditable
+                etiqueta="todo el texto de esta sección"
+                valor={textoSeccion4Personalizado}
+                recomendado=""
+                onGuardar={(nuevo) => setTextoSeccion4Personalizado(nuevo ?? '')}
+                className="text-slate-700"
+              >
+                {textoSeccion4Personalizado.split(/\r?\n/).map((linea, idx) => {
+                  const t = linea.trim();
+                  if (!t) return null;
+                  return t.startsWith('[') && t.endsWith(']') ? (
+                    <div key={idx} className={CLASE_TITULO_NOTAS}>
+                      {t.slice(1, -1)}
+                    </div>
+                  ) : (
+                    <div key={idx} className={`mt-1.5 ${t.toUpperCase().includes('IMPORTANTE:') ? 'font-bold text-slate-900' : ''}`}>
+                      {t}
+                    </div>
+                  );
+                })}
+              </TextoEditable>
+            ) : (
+              bloquesNotas.map((bloque) => {
+                const vacio = bloque.lineas.every((l) => !l.fijo && !(segmentos[l.id] ?? l.texto));
                 return (
-                  <div
-                    key={idx}
-                    className="font-extrabold text-slate-800 border-b border-slate-300 pt-2 pb-0.5 uppercase text-[10.5px] break-after-avoid"
-                  >
-                    {t.slice(1, -1)}
+                  <div key={bloque.lineas[0].id} className={`space-y-1.5 ${vacio ? 'print:hidden' : ''}`}>
+                    <div className={CLASE_TITULO_NOTAS}>
+                      {bloque.titulo}
+                      {bloque.tiempo && (
+                        <>
+                          <span className={segmentos[bloque.tiempo.id] === '' ? 'print:hidden' : ''}> · Tiempo estimado: </span>
+                          {segmentoEditable(bloque.tiempo, bloque.tiempo.nombre, { enLinea: true })}
+                        </>
+                      )}
+                    </div>
+                    {bloque.aclaracion && <div className="text-slate-700">{bloque.aclaracion}</div>}
+                    {bloque.lineas.map((l) =>
+                      segmentoEditable(l, bloque.nombre || bloque.titulo, {
+                        className: (segmentos[l.id] ?? l.texto).toUpperCase().includes('IMPORTANTE:')
+                          ? 'font-bold text-slate-900'
+                          : 'text-slate-700'
+                      })
+                    )}
                   </div>
                 );
-              }
-              return (
-                <div
-                  key={idx}
-                  className={t.toUpperCase().includes('IMPORTANTE:') ? 'font-bold text-slate-900' : 'text-slate-700'}
-                >
-                  {t}
-                </div>
-              );
-            })}
+              })
+            )}
           </div>
         </div>
 
