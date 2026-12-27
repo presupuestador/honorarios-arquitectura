@@ -2159,8 +2159,8 @@ export default function App() {
               >
                 <p>
                   En este navegador hay {c.presupuestos.length}{' '}
-                  {c.presupuestos.length === 1 ? 'presupuesto' : 'presupuestos'} de <strong>{c.nombre}</strong> ({c.email}) que
-                  no están en la nube. ¿Los subís a tu cuenta?
+                  {c.presupuestos.length === 1 ? 'presupuesto' : 'presupuestos'} de <strong>{c.nombre}</strong> ({c.email}) sin subir a
+                  la nube. ¿Pasás todo a tu cuenta?
                 </p>
                 <div className="flex gap-2">
                   <button
