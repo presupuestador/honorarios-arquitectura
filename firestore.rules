@@ -1,0 +1,55 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function conCuenta() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+    function esAdmin() {
+      return conCuenta() && exists(/databases/$(database)/documents/admins/$(request.auth.token.email));
+    }
+    function esDuenio(uid) {
+      return conCuenta() && request.auth.uid == uid;
+    }
+
+    // Quién es administrador se define solo desde la consola de Firebase:
+    // un documento cuyo ID es el correo, en minúsculas.
+    match /admins/{correo} {
+      allow get: if conCuenta() && request.auth.token.email == correo;
+      allow list, write: if false;
+    }
+
+    // Matriz oficial: la leen todos los arquitectos, la cambia solo el administrador.
+    match /matriz/{version} {
+      allow read: if conCuenta();
+      allow write: if esAdmin();
+    }
+
+    // Cuenta y presupuestos: cada arquitecto ve y cambia solo lo suyo.
+    match /cuentas/{uid} {
+      allow read: if esDuenio(uid);
+      allow create, update: if esDuenio(uid) && request.resource.data.email == request.auth.token.email;
+
+      match /presupuestos/{id} {
+        allow read, write: if esDuenio(uid);
+      }
+    }
+
+    // Pedidos de cambio a la matriz: los manda el arquitecto y los resuelve el administrador.
+    match /propuestas/{id} {
+      function esMia() {
+        return conCuenta() && resource.data.uid == request.auth.uid;
+      }
+      function quedaMia() {
+        return conCuenta()
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.email == request.auth.token.email;
+      }
+      allow read: if esAdmin() || esMia();
+      allow create: if quedaMia() && request.resource.data.status == 'PENDIENTE';
+      allow update: if esAdmin()
+        || (esMia() && quedaMia()
+            && resource.data.status == 'PENDIENTE'
+            && request.resource.data.status in ['PENDIENTE', 'RETIRADO']);
+    }
+  }
+}

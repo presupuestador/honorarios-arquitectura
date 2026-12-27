@@ -1,19 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { initializeApp } from 'firebase/app';
-import {
-  getAuth,
-  signInAnonymously,
-  signInWithCustomToken,
-  onAuthStateChanged
-} from 'firebase/auth';
-import {
-  getFirestore,
-  doc,
-  setDoc,
-  deleteDoc,
-  collection,
-  onSnapshot
-} from 'firebase/firestore';
+import { setDoc, deleteDoc, doc, onSnapshot, query, where, writeBatch } from 'firebase/firestore';
 import {
   Building2,
   Plus,
@@ -38,48 +24,23 @@ import {
   EyeOff
 } from 'lucide-react';
 import fondoIngreso from './ingreso-honorarios.jpg';
-import { INITIAL_RUBROS, actualizarMatrizGuardada, marcarMatrizActualizada } from './matriz.js';
+import { INITIAL_RUBROS } from './matriz.js';
+import {
+  db,
+  refMatriz,
+  refCuenta,
+  refPresupuestos,
+  refPropuestas,
+  esCorreoValido,
+  enviarEnlaceDeClave,
+  ingresar,
+  recuperarSesion,
+  cerrarSesionNube,
+  mensajeErrorAcceso,
+  cuentasDelNavegador,
+  subirCuentaLocal
+} from './nube.js';
 
-// ============================================================================
-// INICIALIZACIÓN SEGURA DE FIREBASE (APP ID INDEPENDIENTE PARA HONORARIOS)
-// ============================================================================
-let viteEnv = {};
-try {
-  viteEnv = import.meta.env || {};
-} catch {
-  viteEnv = {};
-}
-
-const ENV_FIREBASE_CONFIG = {
-  apiKey: viteEnv.VITE_FIREBASE_API_KEY || '',
-  authDomain: viteEnv.VITE_FIREBASE_AUTH_DOMAIN || '',
-  projectId: viteEnv.VITE_FIREBASE_PROJECT_ID || '',
-  storageBucket: viteEnv.VITE_FIREBASE_STORAGE_BUCKET || '',
-  messagingSenderId: viteEnv.VITE_FIREBASE_MESSAGING_SENDER_ID || '',
-  appId: viteEnv.VITE_FIREBASE_APP_ID || ''
-};
-
-let firebaseApp = null;
-let auth = null;
-let db = null;
-
-try {
-  const firebaseConfig =
-    typeof __firebase_config !== 'undefined' && __firebase_config
-      ? JSON.parse(__firebase_config)
-      : ENV_FIREBASE_CONFIG;
-
-  if (firebaseConfig && firebaseConfig.apiKey) {
-    firebaseApp = initializeApp(firebaseConfig);
-    auth = getAuth(firebaseApp);
-    db = getFirestore(firebaseApp);
-  }
-} catch (err) {
-  console.warn('Firebase operando en respaldo local:', err);
-}
-
-// Identificador separado para no mezclar nunca con presupuestador-de-obra
-const appId = 'presupuestador-honorarios';
 const HOY_ISO = new Date().toISOString().slice(0, 10);
 
 // ============================================================================
@@ -319,16 +280,6 @@ function obtenerTituloProfesional(textoNombres) {
     return 'Arquitecta';
   }
   return 'Arquitecto';
-}
-
-function hashClaveSimple(str) {
-  let h = 0;
-  const s = String(str || '');
-  for (let i = 0; i < s.length; i++) {
-    h = (h << 5) - h + s.charCodeAt(i);
-    h |= 0;
-  }
-  return `h_${Math.abs(h)}`;
 }
 
 // Escala gradual interpolada exacta de CalcularDescuentoGradualM2 (0 a 60%)
@@ -579,16 +530,16 @@ function comprimirLogo(file) {
 const ESTUDIO_VACIO = { arquitectoFirma: '', cuentaBanco: '', whatsapp: '', logoUrl: '' };
 
 export default function App() {
-  const [fbUser, setFbUser] = useState(null);
   const [authReady, setAuthReady] = useState(false);
   const [currentAccount, setCurrentAccount] = useState(null);
   const [isAdminSession, setIsAdminSession] = useState(false);
   const [vistaAdminOpen, setVistaAdminOpen] = useState(false);
 
-  const [registeredUsers, setRegisteredUsers] = useState([]);
   const [rubrosCatalogo, setRubrosCatalogo] = useState(INITIAL_RUBROS);
-  const [cotizaciones, setCotizaciones] = useState(INITIAL_COTIZACIONES);
-  const [claveMaestra, setClaveMaestra] = useState('Brune2007');
+  const [cotizOficiales, setCotizOficiales] = useState(INITIAL_COTIZACIONES);
+  const [cotizPropias, setCotizPropias] = useState({});
+  const [cuentasLocales, setCuentasLocales] = useState([]);
+  const [subiendoLocales, setSubiendoLocales] = useState(false);
 
   // Ajustes locales del profesional (rubros editados/nuevos sin autorizar aún por Admin)
   const [overridesRubrosUsuario, setOverridesRubrosUsuario] = useState({});
@@ -667,8 +618,13 @@ export default function App() {
   const guardadoPendienteRef = useRef(null);
   const hidratandoRef = useRef(false);
 
-  // Hay nube solo si Firebase está configurado y aceptó la conexión
-  const nubeActiva = Boolean(db && fbUser?.uid && fbUser.uid !== 'local_fallback');
+  const activePropIdRef = useRef(null);
+
+  // El arquitecto puede usar su propia cotización; cuando la oficial cambia, vuelve a valer la oficial
+  const cotizaciones = useMemo(() => {
+    const vigentes = Object.entries(cotizPropias).filter(([k, c]) => c?.oficial === cotizOficiales[k]);
+    return { ...cotizOficiales, ...Object.fromEntries(vigentes.map(([k, c]) => [k, c.valor])) };
+  }, [cotizOficiales, cotizPropias]);
 
   const mostrarToast = (msg, tipo = 'ok') => {
     setToast({ msg, tipo });
@@ -679,21 +635,30 @@ export default function App() {
     document.title = 'Presupuestador de Honorarios de Arquitectura';
   }, []);
 
-  // Restaurar sesión guardada si el usuario dejó tildado "Mantener sesión iniciada"
   useEffect(() => {
-    if (!authReady || currentAccount) return;
-    try {
-      const raw = localStorage.getItem('hon_saved_session_v1');
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed?.account?.id) {
-          setCurrentAccount(parsed.account);
-          setIsAdminSession(Boolean(parsed.isAdmin));
-          if (parsed.isAdmin) setVistaAdminOpen(true);
-        }
-      }
-    } catch {}
-  }, [authReady]);
+    recuperarSesion()
+      .then((cuenta) => cuenta && abrirSesion(cuenta))
+      .finally(() => setAuthReady(true));
+  }, []);
+
+  // Cada cuenta arranca vacía: nada queda de quien usó antes este navegador
+  const abrirSesion = (cuenta) => {
+    setEstudio(ESTUDIO_VACIO);
+    setOverridesRubrosUsuario({});
+    setRubrosPrivadosUsuario([]);
+    setCotizPropias({});
+    setPropuestasMatriz([]);
+    setPropuestasCloud([]);
+    setItemsCotizados([]);
+    activePropIdRef.current = null;
+    setActivePropId(null);
+    setSyncState('sincronizado');
+    setPestana('presupuesto');
+    setCuentasLocales(cuenta.isAdmin ? [] : cuentasDelNavegador());
+    setIsAdminSession(cuenta.isAdmin);
+    setVistaAdminOpen(cuenta.isAdmin);
+    setCurrentAccount(cuenta);
+  };
 
   const obtenerNombreArchivoPdf = (incrementarVersion = false) => {
     const numLimpio = String(numeroPresupuesto || '00000')
@@ -744,131 +709,66 @@ export default function App() {
   // ============================================================================
   // FIREBASE AUTH & SINCRONIZACIÓN
   // ============================================================================
-  useEffect(() => {
-    if (!auth || !db) {
-      try {
-        const u = localStorage.getItem('hon_users_v1');
-        if (u) setRegisteredUsers(JSON.parse(u));
-        const r = localStorage.getItem('hon_rubros_v1');
-        if (r) {
-          const matriz = actualizarMatrizGuardada(JSON.parse(r));
-          setRubrosCatalogo(matriz);
-          localStorage.setItem('hon_rubros_v1', JSON.stringify(matriz));
-        }
-        marcarMatrizActualizada();
-        const c = localStorage.getItem('hon_cotiz_v1');
-        if (c) setCotizaciones((p) => ({ ...p, ...JSON.parse(c) }));
-        const pr = localStorage.getItem('hon_proposals_v1');
-        if (pr) setPropuestasMatriz(JSON.parse(pr));
-      } catch {}
-      setFbUser({ uid: 'local_uid' });
-      setAuthReady(true);
-      return;
-    }
-
-    const init = async () => {
-      try {
-        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
-          await signInWithCustomToken(auth, __initial_auth_token);
-        } else {
-          await signInAnonymously(auth);
-        }
-      } catch {
-        setFbUser({ uid: 'local_fallback' });
-        setAuthReady(true);
-      }
-    };
-    init();
-
-    return onAuthStateChanged(auth, (u) => {
-      setFbUser(u || { uid: 'local_fallback' });
-      setAuthReady(true);
-    });
-  }, []);
+  const uid = currentAccount?.id || null;
+  const errorDeLectura = () => setSyncState('error');
 
   useEffect(() => {
-    if (!fbUser || !db) return;
-    const unsubCat = onSnapshot(
-      doc(db, 'artifacts', appId, 'public', 'data', 'master_honorarios', 'v1'),
-      (snap) => {
-        if (snap.exists()) {
+    if (!uid) return;
+    const cierres = [
+      onSnapshot(
+        refMatriz(),
+        (snap) => {
           const data = snap.data();
-          if (Array.isArray(data.rubros) && data.rubros.length > 0) setRubrosCatalogo(data.rubros);
-          if (data.cotizaciones) setCotizaciones((p) => ({ ...p, ...data.cotizaciones }));
-          if (data.claveMaestra) setClaveMaestra(data.claveMaestra);
-        }
-      },
-      () => {}
-    );
-    const unsubUsers = onSnapshot(
-      collection(db, 'artifacts', appId, 'public', 'data', 'registered_accounts'),
-      (snap) => setRegisteredUsers(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
-      () => {}
-    );
-    const unsubProps = onSnapshot(
-      collection(db, 'artifacts', appId, 'public', 'data', 'honorarios_proposals'),
-      (snap) => {
-        const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-        list.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
-        setPropuestasMatriz(list);
-      },
-      () => {}
-    );
-    return () => {
-      unsubCat();
-      unsubUsers();
-      unsubProps();
-    };
-  }, [fbUser]);
-
-  const coleccionCuenta = useMemo(() => {
-    if (!currentAccount?.id) return null;
-    return `propuestas_${String(currentAccount.id).replace(/[^a-zA-Z0-9_-]/g, '_')}`;
-  }, [currentAccount]);
-
-  // Cada cuenta arranca con lo suyo: nada queda de quien usó antes este navegador
-  useEffect(() => {
-    if (!currentAccount?.id) return;
-    const leer = (clave, vacio) => {
-      try {
-        return JSON.parse(localStorage.getItem(`${clave}_${currentAccount.id}`)) || vacio;
-      } catch {
-        return vacio;
-      }
-    };
-    setEstudio({ ...ESTUDIO_VACIO, ...leer('hon_profile', {}) });
-    setOverridesRubrosUsuario(leer('hon_overrides', {}));
-    setRubrosPrivadosUsuario(leer('hon_priv_rubros', []));
-    setPestana('presupuesto');
-  }, [currentAccount?.id]);
-
-  useEffect(() => {
-    const remoteUser = registeredUsers.find((u) => u.id === currentAccount?.id);
-    if (!remoteUser) return;
-    if (remoteUser.estudioProfile) setEstudio((p) => ({ ...p, ...remoteUser.estudioProfile }));
-    if (remoteUser.overridesRubros) setOverridesRubrosUsuario(remoteUser.overridesRubros);
-    if (remoteUser.rubrosPrivados) setRubrosPrivadosUsuario(remoteUser.rubrosPrivados);
-  }, [currentAccount?.id, registeredUsers]);
-
-  // Los valores propios del arquitecto viven en su cuenta; la matriz oficial no se toca
-  const guardarAjustesUsuario = async (overrides, privados) => {
-    setOverridesRubrosUsuario(overrides);
-    setRubrosPrivadosUsuario(privados);
-    try {
-      localStorage.setItem(`hon_overrides_${currentAccount?.id}`, JSON.stringify(overrides));
-      localStorage.setItem(`hon_priv_rubros_${currentAccount?.id}`, JSON.stringify(privados));
-    } catch {}
-    if (!db || !currentAccount?.id) return true;
-    try {
-      await setDoc(
-        doc(db, 'artifacts', appId, 'public', 'data', 'registered_accounts', currentAccount.id),
-        { overridesRubros: overrides, rubrosPrivados: privados, updatedAt: new Date().toISOString() },
-        { mergeFields: ['overridesRubros', 'rubrosPrivados', 'updatedAt'] }
+          setRubrosCatalogo(data?.rubros?.length ? data.rubros : INITIAL_RUBROS);
+          setCotizOficiales({ ...INITIAL_COTIZACIONES, ...data?.cotizaciones });
+        },
+        errorDeLectura
+      ),
+      onSnapshot(
+        isAdminSession ? refPropuestas() : query(refPropuestas(), where('uid', '==', uid)),
+        (snap) => {
+          const list = snap.docs.map((d) => ({ ...d.data(), id: d.id }));
+          list.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+          setPropuestasMatriz(list);
+        },
+        errorDeLectura
+      )
+    ];
+    if (!isAdminSession) {
+      cierres.push(
+        onSnapshot(
+          refCuenta(uid),
+          (snap) => {
+            const data = snap.data() || {};
+            setEstudio({ ...ESTUDIO_VACIO, ...data.estudioProfile });
+            setOverridesRubrosUsuario(data.overridesRubros || {});
+            setRubrosPrivadosUsuario(data.rubrosPrivados || []);
+            setCotizPropias(data.cotizaciones || {});
+          },
+          errorDeLectura
+        )
       );
+    }
+    return () => cierres.forEach((cerrar) => cerrar());
+  }, [uid, isAdminSession]);
+
+  // Reemplaza en la cuenta solo los campos indicados
+  const guardarEnCuenta = async (campos) => {
+    const datos = { ...campos, updatedAt: new Date().toISOString() };
+    try {
+      await setDoc(refCuenta(uid), datos, { mergeFields: Object.keys(datos) });
       return true;
     } catch {
+      setSyncState('error');
       return false;
     }
+  };
+
+  // Los valores propios del arquitecto viven en su cuenta; la matriz oficial no se toca
+  const guardarAjustesUsuario = (overrides, privados) => {
+    setOverridesRubrosUsuario(overrides);
+    setRubrosPrivadosUsuario(privados);
+    return guardarEnCuenta({ overridesRubros: overrides, rubrosPrivados: privados });
   };
 
   const rubrosEfectivos = useMemo(() => {
@@ -895,13 +795,14 @@ export default function App() {
   // Lo último que se escribió se guarda antes de salir o de abrir otro presupuesto
   const guardarPendiente = () => {
     clearTimeout(saveTimerRef.current);
-    guardadoPendienteRef.current?.();
+    return guardadoPendienteRef.current?.();
   };
 
   const cargarPropuestaEnMemoria = (prop) => {
     if (!prop) return;
     guardarPendiente();
     hidratandoRef.current = true;
+    activePropIdRef.current = prop.id;
     setActivePropId(prop.id);
     setNumeroPresupuesto(prop.numeroPresupuesto || '26120001');
     setFechaPresupuesto(prop.fechaPresupuesto || HOY_ISO);
@@ -919,7 +820,7 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (!fbUser || !currentAccount || !coleccionCuenta) return;
+    if (!uid || isAdminSession) return;
 
     const crearBaseInicial = () => ({
       numeroPresupuesto: String(Math.floor(26120000 + Math.random() * 9000)),
@@ -935,44 +836,30 @@ export default function App() {
       updatedAt: new Date().toISOString()
     });
 
-    if (!db) {
-      try {
-        const raw = localStorage.getItem(`hon_${coleccionCuenta}`);
-        let lista = raw ? JSON.parse(raw) : [];
-        if (!lista.length) {
-          lista = [{ id: 'prop_' + Date.now(), ...crearBaseInicial() }];
-          localStorage.setItem(`hon_${coleccionCuenta}`, JSON.stringify(lista));
-        }
-        setPropuestasCloud(lista);
-        cargarPropuestaEnMemoria(lista[0]);
-      } catch {}
-      return;
-    }
-
-    const colRef = collection(db, 'artifacts', appId, 'public', 'data', coleccionCuenta);
+    const colRef = refPresupuestos(uid);
     return onSnapshot(
       colRef,
-      async (snap) => {
-        const docs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      (snap) => {
+        const docs = snap.docs.map((d) => ({ ...d.data(), id: d.id }));
         docs.sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
         if (docs.length === 0) {
-          const nuevaId = 'prop_' + Date.now();
-          try {
-            await setDoc(doc(colRef, nuevaId), crearBaseInicial());
-          } catch {}
+          // Sin conexión la lista puede llegar vacía aunque la cuenta tenga presupuestos
+          if (!snap.metadata.fromCache) {
+            setDoc(doc(colRef, 'prop_' + Date.now()), crearBaseInicial()).catch(errorDeLectura);
+          }
           return;
         }
         setPropuestasCloud(docs);
-        if (!activePropId || !docs.some((d) => d.id === activePropId)) {
+        if (!docs.some((d) => d.id === activePropIdRef.current)) {
           cargarPropuestaEnMemoria(docs[0]);
         }
       },
-      () => {}
+      errorDeLectura
     );
-  }, [fbUser, currentAccount, coleccionCuenta]);
+  }, [uid, isAdminSession]);
 
   useEffect(() => {
-    if (!currentAccount || !coleccionCuenta || !activePropId || hidratandoRef.current) return;
+    if (!uid || isAdminSession || !activePropId || hidratandoRef.current) return;
     setSyncState('guardando');
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
 
@@ -992,28 +879,10 @@ export default function App() {
         updatedAt: new Date().toISOString()
       };
 
-      if (!db) {
-        // Se parte de lo guardado para esta cuenta: al salir, la lista en pantalla ya puede ser de otra
-        const reemplazar = (lista) =>
-          lista.map((p) => (p.id === activePropId ? { id: activePropId, ...payload } : p));
-        try {
-          const clave = `hon_${coleccionCuenta}`;
-          localStorage.setItem(clave, JSON.stringify(reemplazar(JSON.parse(localStorage.getItem(clave) || '[]'))));
-          setSyncState('sincronizado');
-        } catch {
-          setSyncState('error');
-        }
-        setPropuestasCloud(reemplazar);
-        return;
-      }
-
       try {
-        await setDoc(
-          doc(db, 'artifacts', appId, 'public', 'data', coleccionCuenta, activePropId),
-          payload,
-          { merge: true }
-        );
-        setSyncState('sincronizado');
+        await setDoc(doc(refPresupuestos(uid), activePropId), payload, { merge: true });
+        // Si mientras tanto se siguió escribiendo, falta guardar lo nuevo
+        if (!guardadoPendienteRef.current) setSyncState('sincronizado');
       } catch {
         setSyncState('error');
       }
@@ -1035,41 +904,38 @@ export default function App() {
     textoSeccion4Personalizado
   ]);
 
-  const guardarCatalogoEnNube = async (nuevosRubros, nuevasCotiz = cotizaciones) => {
-    setRubrosCatalogo(nuevosRubros);
-    setCotizaciones(nuevasCotiz);
+  // Solo lo usa el administrador: las reglas de la base rechazan a cualquier otro
+  const guardarMatriz = async (rubros) => {
     try {
-      localStorage.setItem('hon_rubros_v1', JSON.stringify(nuevosRubros));
-      localStorage.setItem('hon_cotiz_v1', JSON.stringify(nuevasCotiz));
-    } catch {}
-    if (db) {
-      try {
-        await setDoc(
-          doc(db, 'artifacts', appId, 'public', 'data', 'master_honorarios', 'v1'),
-          isAdminSession
-            ? { rubros: nuevosRubros, cotizaciones: nuevasCotiz, claveMaestra, updatedAt: new Date().toISOString() }
-            : { cotizaciones: nuevasCotiz, updatedAt: new Date().toISOString() },
-          { merge: true }
-        );
-      } catch {}
+      await setDoc(refMatriz(), { rubros, updatedAt: new Date().toISOString() }, { merge: true });
+      return true;
+    } catch {
+      mostrarToast('No se pudo guardar la matriz en la nube', 'warn');
+      return false;
     }
   };
 
-  const guardarPropuestasLocal = (lista) => {
+  const guardarCotizacion = async (clave, valor) => {
+    if (!isAdminSession) {
+      await guardarEnCuenta({
+        cotizaciones: { ...cotizPropias, [clave]: { valor, oficial: cotizOficiales[clave] } }
+      });
+      return;
+    }
     try {
-      localStorage.setItem('hon_proposals_v1', JSON.stringify(lista));
-    } catch {}
+      await setDoc(
+        refMatriz(),
+        { cotizaciones: { ...cotizOficiales, [clave]: valor }, updatedAt: new Date().toISOString() },
+        { merge: true }
+      );
+    } catch {
+      mostrarToast('No se pudo guardar la cotización en la nube', 'warn');
+    }
   };
 
   const registrarPropuestaMatriz = async (prop) => {
-    const lista = [prop, ...propuestasMatriz.filter((p) => p.id !== prop.id)];
-    setPropuestasMatriz(lista);
-    if (!db) {
-      guardarPropuestasLocal(lista);
-      return true;
-    }
     try {
-      await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'honorarios_proposals', prop.id), prop);
+      await setDoc(doc(refPropuestas(), prop.id), { ...prop, uid });
       return true;
     } catch {
       return false;
@@ -1077,21 +943,16 @@ export default function App() {
   };
 
   const cambiarEstadoPropuesta = async (prop, status) => {
-    const reviewedAt = new Date().toISOString();
-    const lista = propuestasMatriz.map((p) => (p.id === prop.id ? { ...p, status, reviewedAt } : p));
-    setPropuestasMatriz(lista);
-    if (!db) {
-      guardarPropuestasLocal(lista);
-      return;
-    }
     try {
       await setDoc(
-        doc(db, 'artifacts', appId, 'public', 'data', 'honorarios_proposals', prop.id),
-        { status, reviewedAt },
+        doc(refPropuestas(), prop.id),
+        { status, reviewedAt: new Date().toISOString() },
         { merge: true }
       );
+      return true;
     } catch {
       mostrarToast('No se pudo guardar en la nube', 'warn');
+      return false;
     }
   };
 
@@ -1100,7 +961,7 @@ export default function App() {
     propuestasMatriz.find(
       (p) =>
         p.status === 'PENDIENTE' &&
-        p.email === (currentAccount?.email || '') &&
+        p.uid === uid &&
         (p.rubroId === rubroId || p.rubroPropuesto?.id === rubroId)
     );
 
@@ -1116,14 +977,21 @@ export default function App() {
         r.id === prop.rubroId ? { ...r, ...prop.valoresNuevos } : r
       );
     }
-    await guardarCatalogoEnNube(nextRubros);
-    await cambiarEstadoPropuesta(prop, 'APROBADO');
+    const ahora = new Date().toISOString();
+    try {
+      const lote = writeBatch(db);
+      lote.set(refMatriz(), { rubros: nextRubros, updatedAt: ahora }, { merge: true });
+      lote.set(doc(refPropuestas(), prop.id), { status: 'APROBADO', reviewedAt: ahora }, { merge: true });
+      await lote.commit();
+    } catch {
+      mostrarToast('No se pudo guardar en la nube', 'warn');
+      return;
+    }
     mostrarToast(`Oficializado en la Matriz Global: ${prop.nombreRubro}`);
   };
 
   const mantenerPrivadoPropuestaAdmin = async (prop) => {
-    await cambiarEstadoPropuesta(prop, 'MANTENIDO_PRIVADO');
-    mostrarToast('Se mantiene solo para ese arquitecto');
+    if (await cambiarEstadoPropuesta(prop, 'MANTENIDO_PRIVADO')) mostrarToast('Se mantiene solo para ese arquitecto');
   };
 
   // ============================================================================
@@ -1579,13 +1447,13 @@ export default function App() {
     };
 
     if (isAdminSession) {
-      await guardarCatalogoEnNube([...rubrosCatalogo, nuevo]);
+      if (!(await guardarMatriz([...rubrosCatalogo, nuevo]))) return;
       mostrarToast(`Rubro "${nuevo.nombre}" oficializado en la Matriz Global`);
     } else {
       const nextPriv = [...rubrosPrivadosUsuario, nuevo];
       const guardado = await guardarAjustesUsuario(overridesRubrosUsuario, nextPriv);
       const enviado = await registrarPropuestaMatriz({
-        id: 'pr-' + Date.now(),
+        id: `${uid}_${Date.now()}`,
         tipo: 'NUEVO',
         status: 'PENDIENTE',
         nombreRubro: nuevo.nombre,
@@ -1669,7 +1537,7 @@ export default function App() {
 
     if (isAdminSession) {
       const next = rubrosCatalogo.map((r) => (r.id === rubroId ? { ...r, ...valoresNuevos } : r));
-      await guardarCatalogoEnNube(next);
+      if (!(await guardarMatriz(next))) return;
       mostrarToast(`Rubro "${valoresNuevos.nombre || nombre}" actualizado oficialmente para todos`);
     } else {
       const rubroPropuesto = esPrivado ? { ...privado, ...valoresNuevos } : null;
@@ -1680,7 +1548,7 @@ export default function App() {
           : rubrosPrivadosUsuario
       );
       const enviado = await registrarPropuestaMatriz({
-        id: buscarPendienteMio(rubroId)?.id || 'pr-adj-' + Date.now(),
+        id: buscarPendienteMio(rubroId)?.id || `${uid}_${Date.now()}`,
         tipo: esPrivado ? 'NUEVO' : 'AJUSTE',
         ...(esPrivado ? { rubroPropuesto } : {}),
         status: 'PENDIENTE',
@@ -1777,8 +1645,7 @@ export default function App() {
       }
 
       if (importados.length > 0) {
-        await guardarCatalogoEnNube(importados);
-        mostrarToast(`Importados ${importados.length} rubros desde "${sheetName}"`);
+        if (await guardarMatriz(importados)) mostrarToast(`Importados ${importados.length} rubros desde "${sheetName}"`);
       } else {
         mostrarToast('No se encontraron rubros en la hoja MATRIZ_LOCAL', 'warn');
       }
@@ -1789,7 +1656,6 @@ export default function App() {
   };
 
   const crearNuevaPropuesta = async () => {
-    if (!coleccionCuenta) return;
     const nuevaId = 'prop_' + Date.now();
     const nueva = {
       numeroPresupuesto: String(Math.floor(26120000 + Math.random() * 9000)),
@@ -1804,12 +1670,11 @@ export default function App() {
       textoSeccion4Personalizado: '',
       updatedAt: new Date().toISOString()
     };
-    if (db) {
-      await setDoc(doc(db, 'artifacts', appId, 'public', 'data', coleccionCuenta, nuevaId), nueva);
-    } else {
-      const next = [{ id: nuevaId, ...nueva }, ...propuestasCloud];
-      setPropuestasCloud(next);
-      localStorage.setItem(`hon_${coleccionCuenta}`, JSON.stringify(next));
+    try {
+      await setDoc(doc(refPresupuestos(uid), nuevaId), nueva);
+    } catch {
+      mostrarToast('No se pudo crear el presupuesto en la nube', 'warn');
+      return;
     }
     cargarPropuestaEnMemoria({ id: nuevaId, ...nueva });
     setModalMisPropuestasOpen(false);
@@ -1821,37 +1686,38 @@ export default function App() {
       mostrarToast('Debe quedar al menos un presupuesto activo', 'warn');
       return;
     }
-    if (db) {
-      await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', coleccionCuenta, id));
-    } else {
-      const next = propuestasCloud.filter((p) => p.id !== id);
-      setPropuestasCloud(next);
-      localStorage.setItem(`hon_${coleccionCuenta}`, JSON.stringify(next));
-    }
     if (id === activePropId) {
-      const otra = propuestasCloud.find((p) => p.id !== id);
-      if (otra) cargarPropuestaEnMemoria(otra);
+      // Sin esto, el guardado que quedó en espera lo volvería a crear
+      clearTimeout(saveTimerRef.current);
+      guardadoPendienteRef.current = null;
+      cargarPropuestaEnMemoria(propuestasCloud.find((p) => p.id !== id));
+    }
+    try {
+      await deleteDoc(doc(refPresupuestos(uid), id));
+    } catch {
+      mostrarToast('No se pudo eliminar en la nube', 'warn');
+      return;
     }
     mostrarToast('Presupuesto eliminado');
   };
 
   const actualizarPerfilEstudio = (parcial) => {
-    setEstudio((prev) => {
-      const next = { ...prev, ...parcial };
-      if (currentAccount?.id) {
-        try {
-          localStorage.setItem(`hon_profile_${currentAccount.id}`, JSON.stringify(next));
-        } catch {}
-        if (db) {
-          setDoc(
-            doc(db, 'artifacts', appId, 'public', 'data', 'registered_accounts', currentAccount.id),
-            { estudioProfile: next, updatedAt: new Date().toISOString() },
-            { merge: true }
-          ).catch(() => {});
-        }
-      }
-      return next;
-    });
+    const next = { ...estudio, ...parcial };
+    setEstudio(next);
+    guardarEnCuenta({ estudioProfile: next });
+  };
+
+  const subirCuentasLocales = async (local) => {
+    setSubiendoLocales(true);
+    try {
+      await subirCuentaLocal(local, currentAccount);
+      setCuentasLocales(cuentasDelNavegador());
+      mostrarToast(`Se subieron ${local.presupuestos.length} presupuestos a tu cuenta`);
+    } catch {
+      mostrarToast('No se pudieron subir. No borres los datos del navegador y probá de nuevo', 'warn');
+    } finally {
+      setSubiendoLocales(false);
+    }
   };
 
   // ============================================================================
@@ -1868,35 +1734,20 @@ export default function App() {
   if (!currentAccount) {
     return (
       <AuthPortalHonorarios
-        nubeActiva={nubeActiva}
-        registeredUsers={registeredUsers}
-        claveMaestra={claveMaestra}
-        onRegisterLocal={(nueva) => {
-          setRegisteredUsers((prev) => {
-            const next = [nueva, ...prev.filter((x) => x.id !== nueva.id)];
-            try {
-              localStorage.setItem('hon_users_v1', JSON.stringify(next));
-            } catch {}
-            return next;
-          });
-        }}
-        onLoginSuccess={(acc, isAdm) => {
-          setCurrentAccount(acc);
-          setIsAdminSession(Boolean(isAdm));
-          if (isAdm) setVistaAdminOpen(true);
-          mostrarToast(isAdm ? 'Sesión Administrador activa' : `Bienvenido, ${acc.nombre}`);
+        onLoginSuccess={(cuenta) => {
+          abrirSesion(cuenta);
+          mostrarToast(cuenta.isAdmin ? 'Sesión de administrador activa' : `Hola, ${cuenta.nombre}`);
         }}
       />
     );
   }
 
-  const cerrarSesion = () => {
-    guardarPendiente();
-    try {
-      localStorage.removeItem('hon_saved_session_v1');
-    } catch {}
+  const cerrarSesion = async () => {
+    // Sin internet el guardado queda esperando: no se bloquea la salida más de 3 segundos
+    await Promise.race([guardarPendiente(), new Promise((listo) => setTimeout(listo, 3000))]);
     setCurrentAccount(null);
     setIsAdminSession(false);
+    await cerrarSesionNube();
   };
 
   const listaGastosCards = [
@@ -2020,19 +1871,13 @@ export default function App() {
                 <span>·</span>
                 <span className="inline-flex items-center gap-1">
                   {syncState === 'guardando' && <Cloud className="w-3 h-3 text-neutral-200 animate-pulse" />}
-                  {syncState === 'sincronizado' && nubeActiva && <CheckCircle2 className="w-3 h-3 text-neutral-300" />}
-                  {(syncState === 'error' || (syncState === 'sincronizado' && !nubeActiva)) && (
-                    <AlertTriangle className="w-3 h-3 text-amber-400" />
-                  )}
+                  {syncState === 'sincronizado' && <CheckCircle2 className="w-3 h-3 text-neutral-300" />}
+                  {syncState === 'error' && <AlertTriangle className="w-3 h-3 text-amber-400" />}
                   {syncState === 'guardando'
                     ? 'Guardando...'
                     : syncState === 'error'
-                    ? 'No se pudo guardar'
-                    : nubeActiva
-                    ? 'Sincronizado'
-                    : db
-                    ? 'Sin conexión a la nube'
-                    : 'Guardado solo en este navegador'}
+                    ? 'Sin guardar: revisá tu conexión'
+                    : 'Guardado en la nube'}
                 </span>
               </div>
             </div>
@@ -2046,10 +1891,7 @@ export default function App() {
                 decimals={4}
                 unit="$"
                 onChange={(val) =>
-                  guardarCatalogoEnNube(rubrosCatalogo, {
-                    ...cotizaciones,
-                    ui: parseNum(val) || 6.7291
-                  })
+                  guardarCotizacion('ui', parseNum(val) || 6.7291)
                 }
                 className="!bg-neutral-950 !border-neutral-700 !px-2 !py-0.5 w-24"
                 inputClassName="!text-white !text-[11px]"
@@ -2064,10 +1906,7 @@ export default function App() {
                 decimals={2}
                 unit="$"
                 onChange={(val) =>
-                  guardarCatalogoEnNube(rubrosCatalogo, {
-                    ...cotizaciones,
-                    usdBrou: parseNum(val) || 42.7
-                  })
+                  guardarCotizacion('usdBrou', parseNum(val) || 42.7)
                 }
                 className="!bg-neutral-950 !border-neutral-700 !px-2 !py-0.5 w-20"
                 inputClassName="!text-white !text-[11px]"
@@ -2082,10 +1921,7 @@ export default function App() {
                 decimals={0}
                 unit="$"
                 onChange={(val) =>
-                  guardarCatalogoEnNube(rubrosCatalogo, {
-                    ...cotizaciones,
-                    ur: parseNum(val) || 1950
-                  })
+                  guardarCotizacion('ur', parseNum(val) || 1950)
                 }
                 className="!bg-neutral-950 !border-neutral-700 !px-2 !py-0.5 w-20"
                 inputClassName="!text-white !text-[11px]"
@@ -2316,6 +2152,37 @@ export default function App() {
 
         {!isAdminSession && (
           <>
+            {cuentasLocales.map((c) => (
+              <section
+                key={c.id}
+                className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 flex flex-wrap items-center justify-between gap-3"
+              >
+                <p>
+                  En este navegador hay {c.presupuestos.length}{' '}
+                  {c.presupuestos.length === 1 ? 'presupuesto' : 'presupuestos'} de <strong>{c.nombre}</strong> ({c.email}) que
+                  no están en la nube. ¿Los subís a tu cuenta?
+                </p>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    disabled={subiendoLocales}
+                    onClick={() => subirCuentasLocales(c)}
+                    className="px-4 py-2 rounded-lg bg-neutral-950 hover:bg-neutral-800 text-white font-semibold disabled:opacity-60"
+                  >
+                    {subiendoLocales ? 'Subiendo...' : 'Subir a mi cuenta'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={subiendoLocales}
+                    onClick={() => setCuentasLocales((prev) => prev.filter((x) => x.id !== c.id))}
+                    className="px-4 py-2 rounded-lg border border-amber-400 font-semibold hover:bg-amber-100"
+                  >
+                    Ahora no
+                  </button>
+                </div>
+              </section>
+            ))}
+
             {/* DATOS DEL CLIENTE Y DEL PDF */}
             {pestana === 'datos' && (
             <section className="bg-white rounded-xl border border-neutral-200 p-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
@@ -4452,7 +4319,7 @@ export default function App() {
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 print:hidden">
           <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden shadow-xl text-xs">
             <div className="flex items-center justify-between px-5 py-3.5 border-b shrink-0">
-              <h3 className="font-extrabold text-sm">{nubeActiva ? 'Mis Presupuestos de Honorarios en la Nube' : 'Mis Presupuestos de Honorarios'}</h3>
+              <h3 className="font-extrabold text-sm">Mis presupuestos de honorarios</h3>
               <button type="button" onClick={() => setModalMisPropuestasOpen(false)}>
                 <X className="w-5 h-5" />
               </button>
@@ -4523,106 +4390,83 @@ export default function App() {
 }
 
 // ============================================================================
-// PORTAL DE INGRESO SOBRIO (SIN PESTAÑA ADMINISTRADOR — ACCESO OCULTO POR CORREO)
+// PORTAL DE INGRESO
 // ============================================================================
-function AuthPortalHonorarios({ nubeActiva, registeredUsers, claveMaestra, onRegisterLocal, onLoginSuccess }) {
-  const [registro, setRegistro] = useState(false);
+function AuthPortalHonorarios({ onLoginSuccess }) {
+  // 'ingreso' | 'alta' | 'recuperar' | 'admin'
+  const [modo, setModo] = useState('ingreso');
   const [nombre, setNombre] = useState('');
   const [email, setEmail] = useState(() => {
-    try {
-      return localStorage.getItem('hon_last_user_v1') || '';
-    } catch {
-      return '';
-    }
+    const ultimo = localStorage.getItem('hon_last_user_v1') || '';
+    return esCorreoValido(ultimo) ? ultimo : '';
   });
   const [password, setPassword] = useState('');
   const [verClave, setVerClave] = useState(false);
   const [recordarSesion, setRecordarSesion] = useState(true);
+  const [faltaNombre, setFaltaNombre] = useState(false);
+  const [enlaceEnviadoA, setEnlaceEnviadoA] = useState('');
+  const [procesando, setProcesando] = useState(false);
   const [err, setErr] = useState('');
+  const [aviso, setAviso] = useState('');
 
-  const finalizarIngreso = (cuenta, esAdmin) => {
-    try {
-      localStorage.setItem('hon_last_user_v1', email.trim());
-      if (recordarSesion) {
-        localStorage.setItem(
-          'hon_saved_session_v1',
-          JSON.stringify({ account: cuenta, isAdmin: Boolean(esAdmin) })
-        );
-      } else {
-        localStorage.removeItem('hon_saved_session_v1');
-      }
-    } catch {}
-    onLoginSuccess(cuenta, esAdmin);
+  const pideEnlace = modo === 'alta' || modo === 'recuperar';
+
+  const irA = (nuevo) => {
+    setModo(nuevo);
+    setEnlaceEnviadoA('');
+    setFaltaNombre(false);
+    setErr('');
+    setAviso('');
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setErr('');
-
-    const entradaCorreo = email.trim().toLowerCase();
-    if (!entradaCorreo || !password.trim()) {
-      setErr('Completá usuario y contraseña.');
+    setAviso('');
+    const correo = email.trim().toLowerCase();
+    if (!esCorreoValido(correo)) {
+      setErr('Ingresá un correo electrónico válido.');
       return;
     }
-
-    // Acceso oculto de administrador escribiendo "administrador" en el campo de usuario
-    if (!registro && (entradaCorreo === 'administrador' || entradaCorreo === 'adminsitrador')) {
-      if (password.trim() !== (claveMaestra || 'Brune2007')) {
-        setErr('Contraseña incorrecta.');
-        return;
-      }
-      finalizarIngreso(
-        {
-          id: 'acc_admin_hon',
-          nombre: 'Dirección del Estudio',
-          email: 'administrador',
-          isAdmin: true
-        },
-        true
-      );
+    if (!pideEnlace && !password) {
+      setErr('Completá tu contraseña.');
       return;
     }
-
-    const id = 'acc_' + entradaCorreo.replace(/[^a-z0-9]/g, '_');
-    const existe = registeredUsers.find((u) => u.id === id || u.email === entradaCorreo);
-
-    if (registro) {
-      if (entradaCorreo === 'administrador' || entradaCorreo === 'adminsitrador') {
-        setErr('Ingresá un usuario válido para crear tu cuenta.');
+    setProcesando(true);
+    try {
+      if (pideEnlace) {
+        await enviarEnlaceDeClave(correo);
+        setEnlaceEnviadoA(correo);
+        setPassword('');
         return;
       }
-      const nueva = {
-        id,
-        nombre: nombre.trim() || entradaCorreo.split('@')[0],
-        email: entradaCorreo,
-        passwordHash: hashClaveSimple(password),
-        createdAt: HOY_ISO
-      };
-      if (db) {
-        try {
-          await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'registered_accounts', id), nueva);
-        } catch {}
+      const cuenta = await ingresar({
+        correo,
+        clave: password,
+        nombre,
+        comoAdmin: modo === 'admin',
+        recordar: recordarSesion
+      });
+      localStorage.setItem('hon_last_user_v1', correo);
+      onLoginSuccess(cuenta);
+    } catch (error) {
+      if (error?.code === 'hon/falta-nombre') {
+        setFaltaNombre(true);
+        setAviso('Es tu primer ingreso: escribí tu nombre o el de tu estudio y tocá Ingresar.');
+      } else if (error?.code === 'hon/correo-sin-confirmar') {
+        setAviso(`Falta confirmar tu correo. Te enviamos un enlace a ${correo}: abrilo y volvé a ingresar.`);
+      } else {
+        setErr(mensajeErrorAcceso(error));
       }
-      onRegisterLocal(nueva);
-      finalizarIngreso(nueva, false);
-    } else {
-      if (!existe) {
-        setErr('Cuenta no encontrada. Tocá "Crear cuenta" para registrarte.');
-        return;
-      }
-      if (existe.passwordHash && existe.passwordHash !== hashClaveSimple(password)) {
-        setErr('Contraseña incorrecta.');
-        return;
-      }
-      finalizarIngreso(existe, false);
+    } finally {
+      setProcesando(false);
     }
   };
 
-  const irA = (crearCuenta) => {
-    setRegistro(crearCuenta);
-    setErr('');
-  };
-
+  const titulo = enlaceEnviadoA
+    ? 'Revisá tu correo'
+    : { ingreso: 'Entrá a tu cuenta', alta: 'Creá tu cuenta', recuperar: 'Recuperá tu contraseña', admin: 'Ingreso del administrador' }[modo];
+  const claseEnlace = 'py-1 font-semibold text-blue-800 hover:underline';
   const claseEtiqueta = 'block text-sm font-semibold text-slate-900 mb-1.5';
   const claseCampo =
     'w-full h-12 rounded-xl border border-slate-400 bg-white px-3.5 text-base text-slate-900 focus:outline-none focus:border-slate-900 focus:ring-2 focus:ring-amber-400';
@@ -4652,19 +4496,35 @@ function AuthPortalHonorarios({ nubeActiva, registeredUsers, claveMaestra, onReg
             </div>
 
             <h1 className="mt-7 mb-5 text-[27px] leading-[1.15] font-bold tracking-tight [text-wrap:balance]">
-              {registro ? 'Creá tu cuenta' : 'Entrá a tu cuenta'}
+              {titulo}
             </h1>
 
-            {!nubeActiva && (
+            {!db && (
               <div className="text-sm text-amber-900 bg-amber-50 border border-amber-300 rounded-xl px-3.5 py-2.5 mb-5 font-semibold">
-                {db
-                  ? 'No se pudo conectar con la nube. Revisá tu conexión y volvé a cargar la página.'
-                  : 'Sin conexión a la nube: lo que cargues queda solo en este navegador.'}
+                La app todavía no está conectada a la nube. Avisá al administrador.
               </div>
             )}
 
-            <form onSubmit={handleSubmit} autoComplete="on" className="space-y-4">
-              {registro && (
+            {enlaceEnviadoA && (
+              <div className="space-y-5 text-[15px] leading-relaxed">
+                <div className="bg-emerald-50 rounded-xl p-4">
+                  <p className="font-bold [overflow-wrap:anywhere]">Te enviamos un enlace a {enlaceEnviadoA}</p>
+                  <p>Abrilo para elegir tu contraseña y después volvé a esta pantalla.</p>
+                </div>
+                <p className="text-slate-600">
+                  <strong className="text-slate-900">¿No lo ves?</strong> Mirá en Spam o correo no deseado.
+                </p>
+              </div>
+            )}
+
+            {pideEnlace && !enlaceEnviadoA && (
+              <p className="mb-4 text-[15px] leading-relaxed text-slate-600">
+                Escribí tu correo y te enviamos un enlace para elegir tu contraseña.
+              </p>
+            )}
+
+            <form onSubmit={handleSubmit} autoComplete="on" className={enlaceEnviadoA ? 'hidden' : 'space-y-4'}>
+              {faltaNombre && (
                 <div>
                   <label htmlFor="ingreso-nombre" className={claseEtiqueta}>
                     Nombre o estudio de arquitectura
@@ -4681,12 +4541,13 @@ function AuthPortalHonorarios({ nubeActiva, registeredUsers, claveMaestra, onReg
                 </div>
               )}
               <div>
-                <label htmlFor="ingreso-usuario" className={claseEtiqueta}>
-                  Usuario
+                <label htmlFor="ingreso-correo" className={claseEtiqueta}>
+                  Correo electrónico
                 </label>
                 <input
-                  id="ingreso-usuario"
+                  id="ingreso-correo"
                   type="text"
+                  inputMode="email"
                   name="username"
                   autoCapitalize="none"
                   autoComplete="username"
@@ -4695,16 +4556,23 @@ function AuthPortalHonorarios({ nubeActiva, registeredUsers, claveMaestra, onReg
                   className={claseCampo}
                 />
               </div>
+              {!pideEnlace && (
+              <>
               <div>
-                <label htmlFor="ingreso-clave" className={claseEtiqueta}>
-                  Contraseña
-                </label>
+                <div className="flex items-baseline justify-between">
+                  <label htmlFor="ingreso-clave" className={claseEtiqueta}>
+                    Contraseña
+                  </label>
+                  <button type="button" onClick={() => irA('recuperar')} className={`text-sm ${claseEnlace}`}>
+                    ¿La olvidaste?
+                  </button>
+                </div>
                 <div className="relative">
                   <input
                     id="ingreso-clave"
                     type={verClave ? 'text' : 'password'}
                     name="password"
-                    autoComplete={registro ? 'new-password' : 'current-password'}
+                    autoComplete="current-password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     className={`${claseCampo} pr-12`}
@@ -4728,31 +4596,52 @@ function AuthPortalHonorarios({ nubeActiva, registeredUsers, claveMaestra, onReg
                 />
                 <span>Mantener sesión iniciada en este equipo</span>
               </label>
+              </>
+              )}
               <div aria-live="polite">
                 {err && (
                   <div className="text-sm text-red-900 bg-red-50 border border-red-300 rounded-xl px-3.5 py-2.5 font-semibold">
                     {err}
                   </div>
                 )}
+                {aviso && (
+                  <div className="text-sm text-emerald-900 bg-emerald-50 border border-emerald-300 rounded-xl px-3.5 py-2.5 font-semibold">
+                    {aviso}
+                  </div>
+                )}
               </div>
               <button
                 type="submit"
-                className="w-full h-[52px] rounded-xl bg-[#f6b20a] hover:bg-[#ffc02e] text-slate-900 font-bold text-base transition focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 focus-visible:ring-offset-2"
+                disabled={procesando || !db}
+                className="w-full h-[52px] disabled:opacity-60 rounded-xl bg-[#f6b20a] hover:bg-[#ffc02e] text-slate-900 font-bold text-base transition focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 focus-visible:ring-offset-2"
               >
-                {registro ? 'Crear cuenta' : 'Ingresar'}
+                {procesando ? (pideEnlace ? 'Enviando...' : 'Ingresando...') : pideEnlace ? 'Enviarme el enlace' : 'Ingresar'}
               </button>
             </form>
 
-            <p className="mt-6 text-center text-[15px] text-slate-600">
-              {registro ? '¿Ya tenés cuenta? ' : '¿Primera vez? '}
-              <button
-                type="button"
-                onClick={() => irA(!registro)}
-                className="py-1 font-semibold text-blue-800 hover:underline"
-              >
-                {registro ? 'Ingresar' : 'Crear cuenta'}
-              </button>
-            </p>
+            <div className="mt-6 flex flex-col items-center gap-1 text-[15px] text-slate-600">
+              {modo === 'ingreso' ? (
+                <>
+                  <p>
+                    ¿Primera vez?{' '}
+                    <button type="button" onClick={() => irA('alta')} className={claseEnlace}>
+                      Creá tu cuenta
+                    </button>
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => irA('admin')}
+                    className="py-1 text-sm font-semibold text-slate-600 hover:text-slate-900 hover:underline"
+                  >
+                    Soy el administrador
+                  </button>
+                </>
+              ) : (
+                <button type="button" onClick={() => irA('ingreso')} className={claseEnlace}>
+                  Volver al ingreso
+                </button>
+              )}
+            </div>
           </div>
         </div>
       </div>
