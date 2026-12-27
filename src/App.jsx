@@ -31,6 +31,7 @@ import {
   refCuenta,
   refPresupuestos,
   refPropuestas,
+  guardarMatrizInicial,
   esCorreoValido,
   enviarEnlaceDeClave,
   ingresar,
@@ -714,6 +715,7 @@ export default function App() {
 
   useEffect(() => {
     if (!uid) return;
+    if (isAdminSession) guardarMatrizInicial(INITIAL_RUBROS).catch(errorDeLectura);
     const cierres = [
       onSnapshot(
         refMatriz(),

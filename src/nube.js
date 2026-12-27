@@ -20,6 +20,7 @@ import {
   doc,
   getDoc,
   setDoc,
+  runTransaction,
   writeBatch
 } from 'firebase/firestore';
 import { firebaseConfig } from './firebaseConfig.js';
@@ -42,6 +43,15 @@ export const refMatriz = () => doc(db, 'matriz', 'v1');
 export const refCuenta = (uid) => doc(db, 'cuentas', uid);
 export const refPresupuestos = (uid) => collection(db, 'cuentas', uid, 'presupuestos');
 export const refPropuestas = () => collection(db, 'propuestas');
+
+// La primera vez que entra el administrador, deja la matriz inicial guardada en la base.
+// La transacción lee del servidor: nunca pisa una matriz que ya exista.
+export const guardarMatrizInicial = (rubros) =>
+  runTransaction(db, async (t) => {
+    const snap = await t.get(refMatriz());
+    if (snap.data()?.rubros?.length) return;
+    t.set(refMatriz(), { rubros, updatedAt: new Date().toISOString() }, { merge: true });
+  });
 
 // ============================================================================
 // INGRESO
