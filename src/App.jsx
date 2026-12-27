@@ -2660,6 +2660,10 @@ export default function App() {
                       }}
                       onDoubleClick={() => {
                         if (!it.rubro) return;
+                        if (!rubrosEfectivos.some((r) => r.id === it.rubroId)) {
+                          mostrarToast('Este rubro ya no está en la matriz. Agregá el que lo reemplaza', 'warn');
+                          return;
+                        }
                         setModalEditarRubroMatriz({
                           rubroId: it.rubro.id,
                           nombre: it.rubro.nombre,

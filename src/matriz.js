@@ -37,7 +37,6 @@ export const INITIAL_RUBROS = [
   { id: 'r-33', nombre: 'Reforma media', minUI: 8000, costoObraUsdM2: 800, unitUI: 0, pctHonObra: 8.5, divide4Etapas: true, pAnte: 25, pPerm: 20, pEjec: 20, pDir: 35, categoria: 'REFORMA' },
   { id: 'r-34', nombre: 'Reforma total', minUI: 10000, costoObraUsdM2: 1200, unitUI: 0, pctHonObra: 9, divide4Etapas: true, pAnte: 20, pPerm: 20, pEjec: 25, pDir: 35, categoria: 'REFORMA' },
   { id: 'r-35', nombre: 'Proyecto comercial', minUI: 10000, costoObraUsdM2: 800, unitUI: 0, pctHonObra: 9, divide4Etapas: true, pAnte: 10, pPerm: 25, pEjec: 35, pDir: 30, categoria: 'OBRA' },
-  { id: 'r-36', nombre: 'Regularización de construcciones ante Intendencia y BPS', minUI: 8500, costoObraUsdM2: 0, unitUI: 45.0, pctHonObra: 0, divide4Etapas: false, pAnte: 0, pPerm: 0, pEjec: 0, pDir: 0, categoria: 'REGULARIZACION' },
   { id: 'r-37', nombre: 'Insumos para habilitación MSP (planos y memoria)', minUI: 1500, costoObraUsdM2: 0, unitUI: 7.5, pctHonObra: 0, divide4Etapas: false, pAnte: 0, pPerm: 0, pEjec: 0, pDir: 0, categoria: 'HABILITACION FUNCIONAMIENTO' },
   { id: 'r-38', nombre: 'Memorias descriptivas', minUI: 1500, costoObraUsdM2: 0, unitUI: 7.5, pctHonObra: 0, divide4Etapas: false, pAnte: 0, pPerm: 0, pEjec: 0, pDir: 0, categoria: 'TRAMITE' },
   { id: 'r-39', nombre: 'MTSS memoria de andamios', minUI: 1800, costoObraUsdM2: 0, unitUI: 9, pctHonObra: 0, divide4Etapas: false, pAnte: 0, pPerm: 0, pEjec: 0, pDir: 0, categoria: 'TRAMITE' },
@@ -71,7 +70,10 @@ export const INITIAL_RUBROS = [
 ];
 
 const CLAVE_VERSION = 'hon_matriz_version';
-const VERSION_MATRIZ = 'v11';
+const VERSION_MATRIZ = 'v11.1';
+
+// La regularización general se reemplazó por las cuatro específicas.
+const RUBROS_RETIRADOS = ['r-36'];
 
 // Valores que traía la app antes de la v11, solo de los rubros que cambiaron.
 const VALORES_ANTERIORES = {
@@ -94,9 +96,10 @@ const VALORES_ANTERIORES = {
 // Lo que el administrador haya editado a mano en ese navegador no se pisa.
 export function actualizarMatrizGuardada(guardados) {
   if (localStorage.getItem(CLAVE_VERSION) === VERSION_MATRIZ) return guardados;
+  const vigentes = guardados.filter((r) => !RUBROS_RETIRADOS.includes(r.id));
   const oficiales = new Map(INITIAL_RUBROS.map((r) => [r.id, r]));
-  const vistos = new Set(guardados.map((r) => r.id));
-  const actualizados = guardados.map((r) => {
+  const vistos = new Set(vigentes.map((r) => r.id));
+  const actualizados = vigentes.map((r) => {
     const anterior = VALORES_ANTERIORES[r.id];
     const sinEditar = anterior && Object.keys(anterior).every((k) => Number(r[k]) === anterior[k]);
     return sinEditar ? { ...oficiales.get(r.id), nombre: r.nombre, categoria: r.categoria } : r;
