@@ -29,6 +29,8 @@ import {
   Search,
   Edit3,
   FileSpreadsheet,
+  FileText,
+  ClipboardList,
   ShieldCheck,
   RotateCcw,
   SlidersHorizontal,
@@ -36,6 +38,7 @@ import {
   EyeOff
 } from 'lucide-react';
 import fondoIngreso from './ingreso-honorarios.jpg';
+import { INITIAL_RUBROS, actualizarMatrizGuardada, marcarMatrizActualizada } from './matriz.js';
 
 // ============================================================================
 // INICIALIZACIÓN SEGURA DE FIREBASE (APP ID INDEPENDIENTE PARA HONORARIOS)
@@ -114,45 +117,6 @@ const INITIAL_COTIZACIONES = {
   urCanelones: 1744.25
 };
 
-const INITIAL_RUBROS = [
-  { id: 'r-1', nombre: 'Asesoría sobre proyectos', minUI: 1000, costoObraUsdM2: 0, unitUI: 5.0, pctHonObra: 0, divide4Etapas: false, pAnte: 0, pPerm: 0, pEjec: 0, pDir: 0, categoria: 'TRAMITE' },
-  { id: 'r-2', nombre: 'BPS certificado de arquitecto baldío', minUI: 1200, costoObraUsdM2: 0, unitUI: 6.0, pctHonObra: 0, divide4Etapas: false, pAnte: 0, pPerm: 0, pEjec: 0, pDir: 0, categoria: 'TRAMITE' },
-  { id: 'r-3', nombre: 'BPS certificado de arquitecto con construcciones', minUI: 1900, costoObraUsdM2: 0, unitUI: 9.5, pctHonObra: 0, divide4Etapas: false, pAnte: 0, pPerm: 0, pEjec: 0, pDir: 0, categoria: 'TRAMITE' },
-  { id: 'r-4', nombre: 'BPS inscripción obra nueva (insumos)', minUI: 3500, costoObraUsdM2: 0, unitUI: 17.5, pctHonObra: 0, divide4Etapas: false, pAnte: 0, pPerm: 0, pEjec: 0, pDir: 0, categoria: 'TRAMITE' },
-  { id: 'r-5', nombre: 'Cédula catastral baldío', minUI: 1000, costoObraUsdM2: 0, unitUI: 5.0, pctHonObra: 0, divide4Etapas: false, pAnte: 0, pPerm: 0, pEjec: 0, pDir: 0, categoria: 'TRAMITE' },
-  { id: 'r-6', nombre: 'Cédula catastral construcciones', minUI: 1600, costoObraUsdM2: 0, unitUI: 8.0, pctHonObra: 0, divide4Etapas: false, pAnte: 0, pPerm: 0, pEjec: 0, pDir: 0, categoria: 'TRAMITE' },
-  { id: 'r-7', nombre: 'Consulta técnica', minUI: 300, costoObraUsdM2: 0, unitUI: 1.5, pctHonObra: 0, divide4Etapas: false, pAnte: 0, pPerm: 0, pEjec: 0, pDir: 0, categoria: 'TRAMITE' },
-  { id: 'r-8', nombre: 'DNB habilitación de bomberos PT', minUI: 5000, costoObraUsdM2: 0, unitUI: 25.0, pctHonObra: 0, divide4Etapas: false, pAnte: 0, pPerm: 0, pEjec: 0, pDir: 0, categoria: 'HABILITACION BOMBEROS' },
-  { id: 'r-9', nombre: 'DNB habilitación de bomberos PTC', minUI: 3000, costoObraUsdM2: 0, unitUI: 15.0, pctHonObra: 0, divide4Etapas: false, pAnte: 0, pPerm: 0, pEjec: 0, pDir: 0, categoria: 'HABILITACION BOMBEROS' },
-  { id: 'r-10', nombre: 'DNB habilitación PTC + comp.', minUI: 4000, costoObraUsdM2: 0, unitUI: 20.0, pctHonObra: 0, divide4Etapas: false, pAnte: 0, pPerm: 0, pEjec: 0, pDir: 0, categoria: 'HABILITACION BOMBEROS' },
-  { id: 'r-11', nombre: 'DNB proyecto detecciones', minUI: 1000, costoObraUsdM2: 0, unitUI: 5.0, pctHonObra: 0, divide4Etapas: false, pAnte: 0, pPerm: 0, pEjec: 0, pDir: 0, categoria: 'HABILITACION BOMBEROS' },
-  { id: 'r-12', nombre: 'Gastos administrativos', minUI: 2300, costoObraUsdM2: 0, unitUI: 11.5, pctHonObra: 0, divide4Etapas: false, pAnte: 0, pPerm: 0, pEjec: 0, pDir: 0, categoria: 'TRAMITE' },
-  { id: 'r-13', nombre: 'Gestión ante INAC', minUI: 1300, costoObraUsdM2: 0, unitUI: 6.5, pctHonObra: 0, divide4Etapas: false, pAnte: 0, pPerm: 0, pEjec: 0, pDir: 0, categoria: 'HABILITACION FUNCIONAMIENTO' },
-  { id: 'r-14', nombre: 'Gestión ante MSP', minUI: 1300, costoObraUsdM2: 0, unitUI: 6.5, pctHonObra: 0, divide4Etapas: false, pAnte: 0, pPerm: 0, pEjec: 0, pDir: 0, categoria: 'HABILITACION FUNCIONAMIENTO' },
-  { id: 'r-15', nombre: 'Gestión de residuos', minUI: 1300, costoObraUsdM2: 0, unitUI: 6.5, pctHonObra: 0, divide4Etapas: false, pAnte: 0, pPerm: 0, pEjec: 0, pDir: 0, categoria: 'TRAMITE' },
-  { id: 'r-16', nombre: 'Habilitación comercial Montevideo', minUI: 7000, costoObraUsdM2: 0, unitUI: 35.0, pctHonObra: 0, divide4Etapas: false, pAnte: 0, pPerm: 0, pEjec: 0, pDir: 0, categoria: 'HABILITACION FUNCIONAMIENTO' },
-  { id: 'r-17', nombre: 'Habilitación comercial MVD (básica)', minUI: 5000, costoObraUsdM2: 0, unitUI: 25.0, pctHonObra: 0, divide4Etapas: false, pAnte: 0, pPerm: 0, pEjec: 0, pDir: 0, categoria: 'HABILITACION FUNCIONAMIENTO' },
-  { id: 'r-18', nombre: 'Habilitación de cartelería', minUI: 2500, costoObraUsdM2: 0, unitUI: 12.5, pctHonObra: 0, divide4Etapas: false, pAnte: 0, pPerm: 0, pEjec: 0, pDir: 0, categoria: 'HABILITACION FUNCIONAMIENTO' },
-  { id: 'r-19', nombre: 'Habilitación Funcionamiento A', minUI: 2000, costoObraUsdM2: 0, unitUI: 10.0, pctHonObra: 0, divide4Etapas: false, pAnte: 0, pPerm: 0, pEjec: 0, pDir: 0, categoria: 'HABILITACION FUNCIONAMIENTO' },
-  { id: 'r-20', nombre: 'Habilitación Funcionamiento B', minUI: 6000, costoObraUsdM2: 0, unitUI: 30.0, pctHonObra: 0, divide4Etapas: false, pAnte: 0, pPerm: 0, pEjec: 0, pDir: 0, categoria: 'HABILITACION FUNCIONAMIENTO' },
-  { id: 'r-21', nombre: 'Informe a bancos obras regularizables', minUI: 1200, costoObraUsdM2: 0, unitUI: 6.0, pctHonObra: 0, divide4Etapas: false, pAnte: 0, pPerm: 0, pEjec: 0, pDir: 0, categoria: 'TRAMITE' },
-  { id: 'r-22', nombre: 'Informe incombustibilidad', minUI: 700, costoObraUsdM2: 0, unitUI: 3.5, pctHonObra: 0, divide4Etapas: false, pAnte: 0, pPerm: 0, pEjec: 0, pDir: 0, categoria: 'HABILITACION BOMBEROS' },
-  { id: 'r-23', nombre: 'Informes técnicos', minUI: 1500, costoObraUsdM2: 0, unitUI: 15.0, pctHonObra: 0, divide4Etapas: false, pAnte: 0, pPerm: 0, pEjec: 0, pDir: 0, categoria: 'TRAMITE' },
-  { id: 'r-24', nombre: 'Insumos para habilitación INAC', minUI: 2500, costoObraUsdM2: 0, unitUI: 12.5, pctHonObra: 0, divide4Etapas: false, pAnte: 0, pPerm: 0, pEjec: 0, pDir: 0, categoria: 'HABILITACION FUNCIONAMIENTO' },
-  { id: 'r-25', nombre: 'Proyecto obra nueva vivienda social', minUI: 12000, costoObraUsdM2: 850, unitUI: 0, pctHonObra: 7.0, divide4Etapas: true, pAnte: 25, pPerm: 25, pEjec: 20, pDir: 30, categoria: 'OBRA' },
-  { id: 'r-26', nombre: 'Proyecto obra nueva vivienda económica', minUI: 15000, costoObraUsdM2: 1000, unitUI: 0, pctHonObra: 7.0, divide4Etapas: true, pAnte: 15, pPerm: 25, pEjec: 25, pDir: 35, categoria: 'OBRA' },
-  { id: 'r-27', nombre: 'Proyecto obra nueva vivienda buena', minUI: 18000, costoObraUsdM2: 1350, unitUI: 0, pctHonObra: 7.5, divide4Etapas: true, pAnte: 15, pPerm: 30, pEjec: 25, pDir: 30, categoria: 'OBRA' },
-  { id: 'r-28', nombre: 'Proyecto obra nueva vivienda confortable', minUI: 22000, costoObraUsdM2: 1650, unitUI: 0, pctHonObra: 8.0, divide4Etapas: true, pAnte: 10, pPerm: 30, pEjec: 25, pDir: 35, categoria: 'OBRA' },
-  { id: 'r-29', nombre: 'Proyecto obra nueva vivienda muy buena', minUI: 28000, costoObraUsdM2: 2100, unitUI: 0, pctHonObra: 8.5, divide4Etapas: true, pAnte: 10, pPerm: 30, pEjec: 25, pDir: 35, categoria: 'OBRA' },
-  { id: 'r-30', nombre: 'Proyecto obra nueva galpones', minUI: 14000, costoObraUsdM2: 650, unitUI: 0, pctHonObra: 6.5, divide4Etapas: true, pAnte: 20, pPerm: 25, pEjec: 25, pDir: 30, categoria: 'OBRA' },
-  { id: 'r-31', nombre: 'Proyecto obra nueva tinglado', minUI: 10000, costoObraUsdM2: 420, unitUI: 0, pctHonObra: 6.0, divide4Etapas: true, pAnte: 15, pPerm: 25, pEjec: 25, pDir: 35, categoria: 'OBRA' },
-  { id: 'r-32', nombre: 'Reforma básica', minUI: 12000, costoObraUsdM2: 900, unitUI: 0, pctHonObra: 8.5, divide4Etapas: true, pAnte: 25, pPerm: 20, pEjec: 20, pDir: 35, categoria: 'REFORMA' },
-  { id: 'r-33', nombre: 'Reforma media', minUI: 14000, costoObraUsdM2: 1100, unitUI: 0, pctHonObra: 9.0, divide4Etapas: true, pAnte: 25, pPerm: 20, pEjec: 20, pDir: 35, categoria: 'REFORMA' },
-  { id: 'r-34', nombre: 'Reforma total', minUI: 16000, costoObraUsdM2: 1350, unitUI: 0, pctHonObra: 9.5, divide4Etapas: true, pAnte: 20, pPerm: 20, pEjec: 25, pDir: 35, categoria: 'REFORMA' },
-  { id: 'r-35', nombre: 'Proyecto comercial', minUI: 18000, costoObraUsdM2: 1250, unitUI: 0, pctHonObra: 8.0, divide4Etapas: true, pAnte: 10, pPerm: 25, pEjec: 35, pDir: 30, categoria: 'OBRA' },
-  { id: 'r-36', nombre: 'Regularización de construcciones ante Intendencia y BPS', minUI: 8500, costoObraUsdM2: 0, unitUI: 45.0, pctHonObra: 0, divide4Etapas: false, pAnte: 0, pPerm: 0, pEjec: 0, pDir: 0, categoria: 'REGULARIZACION' }
-];
-
 const INITIAL_DESCRIPCION_PROYECTO =
   'Se propone la intervención proyectual y técnica conforme a los rubros detallados, incluyendo los recaudos gráficos y escritos necesarios para su correcta ejecución.';
 
@@ -225,6 +189,19 @@ function normalizarTexto(str) {
     .trim();
 }
 
+// Una etapa en 0 % es válida (demolición no lleva anteproyecto): solo se usa la
+// distribución general cuando el rubro no trae ninguna.
+function etapasDeRubro(r) {
+  const etapas = {
+    pAnte: Number(r?.pAnte) || 0,
+    pPerm: Number(r?.pPerm) || 0,
+    pEjec: Number(r?.pEjec) || 0,
+    pDir: Number(r?.pDir) || 0
+  };
+  const suma = etapas.pAnte + etapas.pPerm + etapas.pEjec + etapas.pDir;
+  return suma > 0 ? etapas : { pAnte: 15, pPerm: 25, pEjec: 25, pDir: 35 };
+}
+
 function parseNum(v) {
   if (typeof v === 'number') return Number.isFinite(v) ? v : 0;
   const s = String(v ?? '').trim().replace(/[^0-9,.-]/g, '');
@@ -283,7 +260,10 @@ function NumericInput({
         inputMode="decimal"
         value={displayValue}
         placeholder={placeholder}
-        onFocus={() => {
+        onFocus={(e) => {
+          const campo = e.target;
+          // Al enfocar cambia el texto (1.000 pasa a 1000): se vuelve a seleccionar para reemplazarlo
+          requestAnimationFrame(() => document.activeElement === campo && campo.select());
           setFocused(true);
           const strVal =
             value === '' || value === null || value === undefined
@@ -596,6 +576,8 @@ function comprimirLogo(file) {
 // ============================================================================
 // COMPONENTE PRINCIPAL APP
 // ============================================================================
+const ESTUDIO_VACIO = { arquitectoFirma: '', cuentaBanco: '', whatsapp: '', logoUrl: '' };
+
 export default function App() {
   const [fbUser, setFbUser] = useState(null);
   const [authReady, setAuthReady] = useState(false);
@@ -629,12 +611,8 @@ export default function App() {
     ubicacion: '',
     padron: ''
   });
-  const [estudio, setEstudio] = useState({
-    arquitectoFirma: '',
-    cuentaBanco: '',
-    whatsapp: '',
-    logoUrl: ''
-  });
+  const [estudio, setEstudio] = useState(ESTUDIO_VACIO);
+  const [pestana, setPestana] = useState('presupuesto');
   const [monedaPdf, setMonedaPdf] = useState('UYU');
   const [ivaPct, setIvaPct] = useState(22);
 
@@ -664,7 +642,6 @@ export default function App() {
   const [modalGastoActivo, setModalGastoActivo] = useState(null);
   const [modalNuevoRubroOpen, setModalNuevoRubroOpen] = useState(false);
   const [modalEditarRubroMatriz, setModalEditarRubroMatriz] = useState(null);
-  const [modalEditarDescripOpen, setModalEditarDescripOpen] = useState(false);
   const [modalMisPropuestasOpen, setModalMisPropuestasOpen] = useState(false);
   const [modalEditarItem, setModalEditarItem] = useState(null);
   const [filtroMatrizAdmin, setFiltroMatrizAdmin] = useState('');
@@ -687,6 +664,7 @@ export default function App() {
   const excelInputRef = useRef(null);
   const itemDropdownRefs = useRef([]);
   const saveTimerRef = useRef(null);
+  const guardadoPendienteRef = useRef(null);
   const hidratandoRef = useRef(false);
 
   // Hay nube solo si Firebase está configurado y aceptó la conexión
@@ -755,7 +733,6 @@ export default function App() {
     const nombreArchivo = obtenerNombreArchivoPdf(true);
     const tituloPrevio = document.title;
     document.title = nombreArchivo;
-    setModalEditarDescripOpen(false);
     setTimeout(() => {
       window.print();
       setTimeout(() => {
@@ -773,7 +750,12 @@ export default function App() {
         const u = localStorage.getItem('hon_users_v1');
         if (u) setRegisteredUsers(JSON.parse(u));
         const r = localStorage.getItem('hon_rubros_v1');
-        if (r) setRubrosCatalogo(JSON.parse(r));
+        if (r) {
+          const matriz = actualizarMatrizGuardada(JSON.parse(r));
+          setRubrosCatalogo(matriz);
+          localStorage.setItem('hon_rubros_v1', JSON.stringify(matriz));
+        }
+        marcarMatrizActualizada();
         const c = localStorage.getItem('hon_cotiz_v1');
         if (c) setCotizaciones((p) => ({ ...p, ...JSON.parse(c) }));
         const pr = localStorage.getItem('hon_proposals_v1');
@@ -844,26 +826,56 @@ export default function App() {
     return `propuestas_${String(currentAccount.id).replace(/[^a-zA-Z0-9_-]/g, '_')}`;
   }, [currentAccount]);
 
+  // Cada cuenta arranca con lo suyo: nada queda de quien usó antes este navegador
   useEffect(() => {
     if (!currentAccount?.id) return;
-    try {
-      const savedProf = localStorage.getItem(`hon_profile_${currentAccount.id}`);
-      if (savedProf) setEstudio((p) => ({ ...p, ...JSON.parse(savedProf) }));
-      const savedOv = localStorage.getItem(`hon_overrides_${currentAccount.id}`);
-      if (savedOv) setOverridesRubrosUsuario(JSON.parse(savedOv));
-      const savedPriv = localStorage.getItem(`hon_priv_rubros_${currentAccount.id}`);
-      if (savedPriv) setRubrosPrivadosUsuario(JSON.parse(savedPriv));
-    } catch {}
-    const remoteUser = registeredUsers.find((u) => u.id === currentAccount.id);
-    if (remoteUser?.estudioProfile) {
-      setEstudio((p) => ({ ...p, ...remoteUser.estudioProfile }));
-    }
+    const leer = (clave, vacio) => {
+      try {
+        return JSON.parse(localStorage.getItem(`${clave}_${currentAccount.id}`)) || vacio;
+      } catch {
+        return vacio;
+      }
+    };
+    setEstudio({ ...ESTUDIO_VACIO, ...leer('hon_profile', {}) });
+    setOverridesRubrosUsuario(leer('hon_overrides', {}));
+    setRubrosPrivadosUsuario(leer('hon_priv_rubros', []));
+    setPestana('presupuesto');
+  }, [currentAccount?.id]);
+
+  useEffect(() => {
+    const remoteUser = registeredUsers.find((u) => u.id === currentAccount?.id);
+    if (!remoteUser) return;
+    if (remoteUser.estudioProfile) setEstudio((p) => ({ ...p, ...remoteUser.estudioProfile }));
+    if (remoteUser.overridesRubros) setOverridesRubrosUsuario(remoteUser.overridesRubros);
+    if (remoteUser.rubrosPrivados) setRubrosPrivadosUsuario(remoteUser.rubrosPrivados);
   }, [currentAccount?.id, registeredUsers]);
+
+  // Los valores propios del arquitecto viven en su cuenta; la matriz oficial no se toca
+  const guardarAjustesUsuario = async (overrides, privados) => {
+    setOverridesRubrosUsuario(overrides);
+    setRubrosPrivadosUsuario(privados);
+    try {
+      localStorage.setItem(`hon_overrides_${currentAccount?.id}`, JSON.stringify(overrides));
+      localStorage.setItem(`hon_priv_rubros_${currentAccount?.id}`, JSON.stringify(privados));
+    } catch {}
+    if (!db || !currentAccount?.id) return true;
+    try {
+      await setDoc(
+        doc(db, 'artifacts', appId, 'public', 'data', 'registered_accounts', currentAccount.id),
+        { overridesRubros: overrides, rubrosPrivados: privados, updatedAt: new Date().toISOString() },
+        { mergeFields: ['overridesRubros', 'rubrosPrivados', 'updatedAt'] }
+      );
+      return true;
+    } catch {
+      return false;
+    }
+  };
 
   const rubrosEfectivos = useMemo(() => {
     const listaOficial = rubrosCatalogo.map((r) => {
       const ov = overridesRubrosUsuario[r.id];
-      if (!ov) {
+      // Si la matriz ya tiene estos valores (el administrador los aceptó), deja de ser un ajuste
+      if (!ov || Object.keys(ov).every((k) => ov[k] === r[k])) {
         return { ...r, esAjustadoLocal: false, oficialRef: r };
       }
       return {
@@ -880,8 +892,15 @@ export default function App() {
     return [...listaOficial, ...privadosPendientes];
   }, [rubrosCatalogo, overridesRubrosUsuario, rubrosPrivadosUsuario]);
 
+  // Lo último que se escribió se guarda antes de salir o de abrir otro presupuesto
+  const guardarPendiente = () => {
+    clearTimeout(saveTimerRef.current);
+    guardadoPendienteRef.current?.();
+  };
+
   const cargarPropuestaEnMemoria = (prop) => {
     if (!prop) return;
+    guardarPendiente();
     hidratandoRef.current = true;
     setActivePropId(prop.id);
     setNumeroPresupuesto(prop.numeroPresupuesto || '26120001');
@@ -957,7 +976,8 @@ export default function App() {
     setSyncState('guardando');
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
 
-    saveTimerRef.current = setTimeout(async () => {
+    const guardar = async () => {
+      guardadoPendienteRef.current = null;
       const payload = {
         numeroPresupuesto,
         fechaPresupuesto,
@@ -973,14 +993,17 @@ export default function App() {
       };
 
       if (!db) {
-        setPropuestasCloud((prev) => {
-          const next = prev.map((p) => (p.id === activePropId ? { id: activePropId, ...payload } : p));
-          try {
-            localStorage.setItem(`hon_${coleccionCuenta}`, JSON.stringify(next));
-          } catch {}
-          return next;
-        });
-        setSyncState('sincronizado');
+        // Se parte de lo guardado para esta cuenta: al salir, la lista en pantalla ya puede ser de otra
+        const reemplazar = (lista) =>
+          lista.map((p) => (p.id === activePropId ? { id: activePropId, ...payload } : p));
+        try {
+          const clave = `hon_${coleccionCuenta}`;
+          localStorage.setItem(clave, JSON.stringify(reemplazar(JSON.parse(localStorage.getItem(clave) || '[]'))));
+          setSyncState('sincronizado');
+        } catch {
+          setSyncState('error');
+        }
+        setPropuestasCloud(reemplazar);
         return;
       }
 
@@ -994,7 +1017,9 @@ export default function App() {
       } catch {
         setSyncState('error');
       }
-    }, 450);
+    };
+    guardadoPendienteRef.current = guardar;
+    saveTimerRef.current = setTimeout(guardar, 450);
 
     return () => clearTimeout(saveTimerRef.current);
   }, [
@@ -1021,25 +1046,63 @@ export default function App() {
       try {
         await setDoc(
           doc(db, 'artifacts', appId, 'public', 'data', 'master_honorarios', 'v1'),
-          { rubros: nuevosRubros, cotizaciones: nuevasCotiz, claveMaestra, updatedAt: new Date().toISOString() },
+          isAdminSession
+            ? { rubros: nuevosRubros, cotizaciones: nuevasCotiz, claveMaestra, updatedAt: new Date().toISOString() }
+            : { cotizaciones: nuevasCotiz, updatedAt: new Date().toISOString() },
           { merge: true }
         );
       } catch {}
     }
   };
 
-  const registrarPropuestaMatriz = async (prop) => {
-    setPropuestasMatriz((prev) => [prop, ...prev]);
+  const guardarPropuestasLocal = (lista) => {
     try {
-      const curr = JSON.parse(localStorage.getItem('hon_proposals_v1') || '[]');
-      localStorage.setItem('hon_proposals_v1', JSON.stringify([prop, ...curr]));
+      localStorage.setItem('hon_proposals_v1', JSON.stringify(lista));
     } catch {}
-    if (db) {
-      try {
-        await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'honorarios_proposals', prop.id), prop);
-      } catch {}
+  };
+
+  const registrarPropuestaMatriz = async (prop) => {
+    const lista = [prop, ...propuestasMatriz.filter((p) => p.id !== prop.id)];
+    setPropuestasMatriz(lista);
+    if (!db) {
+      guardarPropuestasLocal(lista);
+      return true;
+    }
+    try {
+      await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'honorarios_proposals', prop.id), prop);
+      return true;
+    } catch {
+      return false;
     }
   };
+
+  const cambiarEstadoPropuesta = async (prop, status) => {
+    const reviewedAt = new Date().toISOString();
+    const lista = propuestasMatriz.map((p) => (p.id === prop.id ? { ...p, status, reviewedAt } : p));
+    setPropuestasMatriz(lista);
+    if (!db) {
+      guardarPropuestasLocal(lista);
+      return;
+    }
+    try {
+      await setDoc(
+        doc(db, 'artifacts', appId, 'public', 'data', 'honorarios_proposals', prop.id),
+        { status, reviewedAt },
+        { merge: true }
+      );
+    } catch {
+      mostrarToast('No se pudo guardar en la nube', 'warn');
+    }
+  };
+
+  // Si el arquitecto vuelve a cambiar un rubro, se actualiza su pedido pendiente en vez de sumar otro
+  const buscarPendienteMio = (rubroId) =>
+    propuestasMatriz.find(
+      (p) =>
+        p.status === 'PENDIENTE' &&
+        p.email === (currentAccount?.email || '') &&
+        (p.rubroId === rubroId || p.rubroPropuesto?.id === rubroId)
+    );
 
   const aprobarPropuestaMatrizAdmin = async (prop) => {
     let nextRubros = [...rubrosCatalogo];
@@ -1054,34 +1117,12 @@ export default function App() {
       );
     }
     await guardarCatalogoEnNube(nextRubros);
-    if (db) {
-      try {
-        await setDoc(
-          doc(db, 'artifacts', appId, 'public', 'data', 'honorarios_proposals', prop.id),
-          { status: 'APROBADO', reviewedAt: new Date().toISOString() },
-          { merge: true }
-        );
-      } catch {}
-    }
-    setPropuestasMatriz((prev) =>
-      prev.map((p) => (p.id === prop.id ? { ...p, status: 'APROBADO' } : p))
-    );
+    await cambiarEstadoPropuesta(prop, 'APROBADO');
     mostrarToast(`Oficializado en la Matriz Global: ${prop.nombreRubro}`);
   };
 
   const mantenerPrivadoPropuestaAdmin = async (prop) => {
-    if (db) {
-      try {
-        await setDoc(
-          doc(db, 'artifacts', appId, 'public', 'data', 'honorarios_proposals', prop.id),
-          { status: 'MANTENIDO_PRIVADO', reviewedAt: new Date().toISOString() },
-          { merge: true }
-        );
-      } catch {}
-    }
-    setPropuestasMatriz((prev) =>
-      prev.map((p) => (p.id === prop.id ? { ...p, status: 'MANTENIDO_PRIVADO' } : p))
-    );
+    await cambiarEstadoPropuesta(prop, 'MANTENIDO_PRIVADO');
     mostrarToast('Se mantiene solo para ese arquitecto');
   };
 
@@ -1124,10 +1165,11 @@ export default function App() {
     const base100UYU = Math.max(montoPorM2UYU, minUYU);
 
     if (esObra) {
-      const p1Rel = (Number(rubro.pAnte) || 15) / 100;
-      const p2Rel = (Number(rubro.pPerm) || 25) / 100;
-      const p3Rel = (Number(rubro.pEjec) || 25) / 100;
-      const p4Rel = (Number(rubro.pDir) || 35) / 100;
+      const etapasRubro = etapasDeRubro(rubro);
+      const p1Rel = etapasRubro.pAnte / 100;
+      const p2Rel = etapasRubro.pPerm / 100;
+      const p3Rel = etapasRubro.pEjec / 100;
+      const p4Rel = etapasRubro.pDir / 100;
       const facEt =
         (etapasSel.e1 ? p1Rel : 0) +
         (etapasSel.e2 ? p2Rel : 0) +
@@ -1541,11 +1583,8 @@ export default function App() {
       mostrarToast(`Rubro "${nuevo.nombre}" oficializado en la Matriz Global`);
     } else {
       const nextPriv = [...rubrosPrivadosUsuario, nuevo];
-      setRubrosPrivadosUsuario(nextPriv);
-      try {
-        localStorage.setItem(`hon_priv_rubros_${currentAccount?.id}`, JSON.stringify(nextPriv));
-      } catch {}
-      await registrarPropuestaMatriz({
+      const guardado = await guardarAjustesUsuario(overridesRubrosUsuario, nextPriv);
+      const enviado = await registrarPropuestaMatriz({
         id: 'pr-' + Date.now(),
         tipo: 'NUEVO',
         status: 'PENDIENTE',
@@ -1555,7 +1594,8 @@ export default function App() {
         email: currentAccount?.email || '',
         createdAt: new Date().toISOString()
       });
-      mostrarToast(`"${nuevo.nombre}" guardado para vos (*) y enviado a autorización Admin`);
+      if (guardado && enviado) mostrarToast(`"${nuevo.nombre}" guardado para vos (*) y enviado al administrador`);
+      else mostrarToast('No se pudo guardar en la nube. Revisá tu conexión y probá de nuevo', 'warn');
     }
 
     setModalNuevoRubroOpen(false);
@@ -1616,19 +1656,33 @@ export default function App() {
         : { unitUI: parseNum(unitUI) })
     };
 
+    if (isAdminSession && esObraFinal) {
+      const suma = valoresNuevos.pAnte + valoresNuevos.pPerm + valoresNuevos.pEjec + valoresNuevos.pDir;
+      if (Math.abs(suma - 100) > 0.5) {
+        mostrarToast('La suma de las 4 etapas debe ser 100%', 'warn');
+        return;
+      }
+    }
+
+    const privado = rubrosPrivadosUsuario.find((p) => p.id === rubroId);
+    const esPrivado = privado && !rubrosCatalogo.some((r) => r.id === rubroId);
+
     if (isAdminSession) {
       const next = rubrosCatalogo.map((r) => (r.id === rubroId ? { ...r, ...valoresNuevos } : r));
       await guardarCatalogoEnNube(next);
       mostrarToast(`Rubro "${valoresNuevos.nombre || nombre}" actualizado oficialmente para todos`);
     } else {
-      const nextOv = { ...overridesRubrosUsuario, [rubroId]: valoresNuevos };
-      setOverridesRubrosUsuario(nextOv);
-      try {
-        localStorage.setItem(`hon_overrides_${currentAccount?.id}`, JSON.stringify(nextOv));
-      } catch {}
-      await registrarPropuestaMatriz({
-        id: 'pr-adj-' + Date.now(),
-        tipo: 'AJUSTE',
+      const rubroPropuesto = esPrivado ? { ...privado, ...valoresNuevos } : null;
+      const guardado = await guardarAjustesUsuario(
+        esPrivado ? overridesRubrosUsuario : { ...overridesRubrosUsuario, [rubroId]: valoresNuevos },
+        esPrivado
+          ? rubrosPrivadosUsuario.map((p) => (p.id === rubroId ? rubroPropuesto : p))
+          : rubrosPrivadosUsuario
+      );
+      const enviado = await registrarPropuestaMatriz({
+        id: buscarPendienteMio(rubroId)?.id || 'pr-adj-' + Date.now(),
+        tipo: esPrivado ? 'NUEVO' : 'AJUSTE',
+        ...(esPrivado ? { rubroPropuesto } : {}),
         status: 'PENDIENTE',
         rubroId,
         nombreRubro: nombre,
@@ -1646,19 +1700,19 @@ export default function App() {
         email: currentAccount?.email || '',
         createdAt: new Date().toISOString()
       });
-      mostrarToast('Ajuste guardado para vos (*) · Valor oficial mantenido como referencia');
+      if (guardado && enviado) mostrarToast('Guardado solo para vos (*) y enviado al administrador');
+      else mostrarToast('No se pudo guardar en la nube. Revisá tu conexión y probá de nuevo', 'warn');
     }
     setModalEditarRubroMatriz(null);
   };
 
-  const restaurarRecomendadoRubro = (rubroId) => {
+  const restaurarRecomendadoRubro = async (rubroId) => {
     const nextOv = { ...overridesRubrosUsuario };
     delete nextOv[rubroId];
-    setOverridesRubrosUsuario(nextOv);
-    try {
-      localStorage.setItem(`hon_overrides_${currentAccount?.id}`, JSON.stringify(nextOv));
-    } catch {}
     setModalEditarRubroMatriz(null);
+    await guardarAjustesUsuario(nextOv, rubrosPrivadosUsuario);
+    const pendiente = buscarPendienteMio(rubroId);
+    if (pendiente) await cambiarEstadoPropuesta(pendiente, 'RETIRADO');
     mostrarToast('Valores restaurados al Recomendado de la Matriz Oficial');
   };
 
@@ -1675,6 +1729,7 @@ export default function App() {
       const filas = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
 
       const importados = [];
+      const idPorNombre = new Map(rubrosCatalogo.map((x) => [normalizarTexto(x.nombre), x.id]));
       let headerIdx = -1;
       for (let i = 0; i < Math.min(12, filas.length); i++) {
         const joined = (filas[i] || []).map((c) => normalizarTexto(c)).join(' ');
@@ -1706,17 +1761,16 @@ export default function App() {
           const categoria = String(row[13] ?? '').trim() || (divide4Etapas ? 'OBRA' : 'TRAMITE');
 
           importados.push({
-            id: `r-xl-${r}`,
+            id: idPorNombre.get(normalizarTexto(nombre)) || `r-xl-${Date.now()}-${r}`,
             nombre,
             minUI,
             costoObraUsdM2,
             unitUI,
             pctHonObra,
             divide4Etapas,
-            pAnte: pAnte || (divide4Etapas ? 15 : 0),
-            pPerm: pPerm || (divide4Etapas ? 25 : 0),
-            pEjec: pEjec || (divide4Etapas ? 25 : 0),
-            pDir: pDir || (divide4Etapas ? 35 : 0),
+            ...(divide4Etapas
+              ? etapasDeRubro({ pAnte, pPerm, pEjec, pDir })
+              : { pAnte: 0, pPerm: 0, pEjec: 0, pDir: 0 }),
             categoria
           });
         }
@@ -1836,6 +1890,15 @@ export default function App() {
     );
   }
 
+  const cerrarSesion = () => {
+    guardarPendiente();
+    try {
+      localStorage.removeItem('hon_saved_session_v1');
+    } catch {}
+    setCurrentAccount(null);
+    setIsAdminSession(false);
+  };
+
   const listaGastosCards = [
     { key: 'municipal', num: 1, label: `Mun. ${gastos.municipal.intendencia.slice(0, 3)}`, monto: montosGastosUYU.municipal },
     { key: 'bomberos', num: 2, label: 'Bomberos', monto: montosGastosUYU.bomberos },
@@ -1847,7 +1910,47 @@ export default function App() {
   ];
 
   return (
-    <div className="min-h-screen bg-[#FAFAFA] print:bg-white text-neutral-900 antialiased">
+    <div
+      className={`min-h-screen bg-[#FAFAFA] print:bg-white text-neutral-900 antialiased ${
+        isAdminSession ? '' : 'pb-20 md:pb-0 md:pl-24 print:p-0'
+      }`}
+    >
+      {!isAdminSession && (
+        <nav
+          aria-label="Secciones"
+          className="fixed z-40 inset-x-0 bottom-0 md:inset-x-auto md:bottom-auto md:left-2 md:top-1/2 md:-translate-y-1/2 md:w-[88px] bg-neutral-950 text-neutral-300 border border-neutral-800 md:rounded-2xl shadow-2xl flex md:flex-col gap-1 p-1.5 print:hidden"
+        >
+          {[
+            { id: 'datos', texto: 'Datos de obra', Icono: ClipboardList },
+            { id: 'presupuesto', texto: 'Presupuesto', Icono: FileText },
+            { id: 'impresion', texto: 'Impresión', Icono: Printer }
+          ].map(({ id, texto, Icono }) => (
+            <button
+              key={id}
+              type="button"
+              aria-current={pestana === id ? 'page' : undefined}
+              onClick={() => {
+                setPestana(id);
+                window.scrollTo(0, 0);
+              }}
+              className={`flex-1 md:flex-none md:w-full py-2 rounded-xl flex flex-col items-center gap-1 text-[11px] leading-tight font-semibold transition ${
+                pestana === id ? 'bg-[#f6b20a] text-neutral-950' : 'hover:bg-neutral-800 hover:text-white'
+              }`}
+            >
+              <Icono className="w-5 h-5" />
+              {texto}
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={cerrarSesion}
+            className="flex-1 md:flex-none md:w-full py-2 rounded-xl flex flex-col items-center gap-1 text-[11px] leading-tight font-semibold text-rose-300 hover:bg-rose-600 hover:text-white transition"
+          >
+            <LogOut className="w-5 h-5" />
+            Salir
+          </button>
+        </nav>
+      )}
       <input
         ref={logoInputRef}
         type="file"
@@ -1877,7 +1980,7 @@ export default function App() {
       {/* ====================================================================
           BARRA SUPERIOR MINIMALISTA CON LOGO CUADRADO FIJO Y COTIZACIONES
       ==================================================================== */}
-      <header className="bg-neutral-950 text-white border-b border-neutral-800/80 sticky top-0 z-30 print:hidden">
+      <header className={`bg-neutral-950 text-white border-b border-neutral-800/80 sticky top-0 z-30 print:hidden ${isAdminSession ? '' : 'md:-ml-24 md:pl-24'}`}>
         <div className="max-w-7xl mx-auto px-5 py-2.5 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3.5">
             <button
@@ -1924,7 +2027,7 @@ export default function App() {
                   {syncState === 'guardando'
                     ? 'Guardando...'
                     : syncState === 'error'
-                    ? 'No se pudo guardar en la nube'
+                    ? 'No se pudo guardar'
                     : nubeActiva
                     ? 'Sincronizado'
                     : db
@@ -2007,20 +2110,16 @@ export default function App() {
                 <span>Mis Presupuestos ({propuestasCloud.length})</span>
               </button>
             )}
+            {isAdminSession && (
             <button
               type="button"
-              onClick={() => {
-                try {
-                  localStorage.removeItem('hon_saved_session_v1');
-                } catch {}
-                setCurrentAccount(null);
-                setIsAdminSession(false);
-              }}
+              onClick={cerrarSesion}
               className="px-3 py-1.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-neutral-200 hover:text-white text-xs font-medium inline-flex items-center gap-1 transition"
             >
               <LogOut className="w-3.5 h-3.5" />
               <span>Salir</span>
             </button>
+            )}
           </div>
         </div>
       </header>
@@ -2179,10 +2278,7 @@ export default function App() {
                                 unitUI: r.unitUI,
                                 costoObraUsdM2: r.costoObraUsdM2,
                                 pctHonObra: r.pctHonObra,
-                                pAnte: r.pAnte || 15,
-                                pPerm: r.pPerm || 25,
-                                pEjec: r.pEjec || 25,
-                                pDir: r.pDir || 35,
+                                ...etapasDeRubro(r),
                                 esAjustadoLocal: false,
                                 oficialRef: r
                               })
@@ -2220,12 +2316,13 @@ export default function App() {
 
         {!isAdminSession && (
           <>
-            {/* BLOQUE 1: DATOS CLIENTE Y DATOS PARA PRESUPUESTO PDF */}
+            {/* DATOS DEL CLIENTE Y DEL PDF */}
+            {pestana === 'datos' && (
             <section className="bg-white rounded-xl border border-neutral-200 p-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 text-xs">
                 <div className="lg:col-span-6 space-y-2.5">
                   <div className="text-[11px] font-bold uppercase tracking-[0.06em] text-neutral-800">
-                    Datos del Cliente / Obra
+                    Datos del cliente y la obra
                   </div>
                   <div className="grid grid-cols-12 items-center gap-2">
                     <label className="col-span-4 font-semibold text-neutral-700">Nombre Cliente</label>
@@ -2296,6 +2393,10 @@ export default function App() {
                 </div>
               </div>
             </section>
+            )}
+
+            {pestana === 'presupuesto' && (
+              <>
         <section className="bg-white rounded-xl border border-neutral-200 p-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)] space-y-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="text-[11px] font-bold uppercase tracking-[0.06em] text-neutral-800">
@@ -2572,10 +2673,7 @@ export default function App() {
                           unitUI: it.rubro.unitUI,
                           costoObraUsdM2: it.rubro.costoObraUsdM2,
                           pctHonObra: it.rubro.pctHonObra,
-                          pAnte: it.rubro.pAnte || 15,
-                          pPerm: it.rubro.pPerm || 25,
-                          pEjec: it.rubro.pEjec || 25,
-                          pDir: it.rubro.pDir || 35,
+                          ...etapasDeRubro(it.rubro),
                           esAjustadoLocal: Boolean(it.rubro.esAjustadoLocal),
                           oficialRef: it.rubro.oficialRef || it.rubro
                         });
@@ -2884,14 +2982,78 @@ export default function App() {
 
             <button
               type="button"
-              onClick={() => setModalEditarDescripOpen(true)}
+              onClick={() => {
+                setPestana('impresion');
+                window.scrollTo(0, 0);
+              }}
               className="px-5 py-2 rounded-lg bg-neutral-950 hover:bg-neutral-800 text-white font-semibold text-xs tracking-wide inline-flex items-center gap-2 transition"
             >
               <Printer className="w-3.5 h-3.5" />
-              <span>Guardar / Imprimir PDF</span>
+              <span>Ver impresión</span>
             </button>
           </div>
         </section>
+              </>
+            )}
+
+            {pestana === 'impresion' && (
+              <section className="bg-white rounded-xl border border-neutral-200 p-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)] space-y-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="text-neutral-700">
+                    Se guarda como <strong className="text-neutral-950">{obtenerNombreArchivoPdf(false)}.pdf</strong>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={ejecutarImpresionPdf}
+                    className="px-5 py-2 rounded-lg bg-neutral-950 hover:bg-neutral-800 text-white font-semibold inline-flex items-center gap-2 transition"
+                  >
+                    <Printer className="w-4 h-4" />
+                    <span>Imprimir o guardar PDF</span>
+                  </button>
+                </div>
+                {!cliente.nombre.trim() && (
+                  <div className="text-amber-900 bg-amber-50 border border-amber-300 rounded-lg px-3 py-2 font-semibold">
+                    Falta el nombre del cliente.{' '}
+                    <button type="button" onClick={() => setPestana('datos')} className="underline">
+                      Completar en Datos de obra
+                    </button>
+                  </div>
+                )}
+                <details className="rounded-lg border border-neutral-200 px-3 py-2">
+                  <summary className="cursor-pointer font-semibold text-neutral-800">Editar descripción y notas</summary>
+                  <div className="space-y-3 pt-3">
+                    <label className="block space-y-1">
+                      <span className="font-semibold text-neutral-700">Descripción del proyecto</span>
+                      <textarea
+                        rows={3}
+                        value={descProyecto}
+                        onChange={(e) => setDescProyecto(e.target.value)}
+                        className="w-full rounded-lg border border-neutral-300 p-2.5"
+                      />
+                    </label>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label htmlFor="texto-seccion-4" className="font-semibold text-neutral-700">
+                        Texto de la sección 4 (los títulos entre [CORCHETES] salen destacados)
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setTextoSeccion4Personalizado('')}
+                        className="px-2.5 py-1 rounded-lg border border-neutral-300 bg-neutral-50 hover:bg-neutral-100 font-semibold"
+                      >
+                        Volver al texto automático
+                      </button>
+                    </div>
+                    <textarea
+                      id="texto-seccion-4"
+                      rows={12}
+                      value={textoFinalSeccion4}
+                      onChange={(e) => setTextoSeccion4Personalizado(e.target.value)}
+                      className="w-full rounded-lg border border-neutral-300 p-2.5 font-mono text-[11px]"
+                    />
+                  </div>
+                </details>
+              </section>
+            )}
           </>
         )}
       </main>
@@ -2899,7 +3061,11 @@ export default function App() {
       {/* ====================================================================
           HOJA DE IMPRESIÓN PDF PROFESIONAL
       ==================================================================== */}
-      <div className="hidden print:block max-w-4xl mx-auto p-6 text-slate-900 bg-white text-xs">
+      <div
+        className={`${
+          pestana === 'impresion' && !isAdminSession ? 'block' : 'hidden'
+        } print:block max-w-4xl mx-auto p-6 text-slate-900 bg-white text-xs shadow-lg mb-8 print:shadow-none print:mb-0`}
+      >
         <div className="flex items-start justify-between border-b-2 border-slate-900 pb-4">
           <div>
             {estudio.logoUrl ? (
@@ -3992,7 +4158,7 @@ export default function App() {
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 px-6 py-3.5 border-t border-neutral-200 bg-neutral-50/70 shrink-0">
-              {modalEditarRubroMatriz.esAjustadoLocal && (
+              {modalEditarRubroMatriz.esAjustadoLocal && overridesRubrosUsuario[modalEditarRubroMatriz.rubroId] && (
                 <button
                   type="button"
                   onClick={() => restaurarRecomendadoRubro(modalEditarRubroMatriz.rubroId)}
@@ -4156,10 +4322,7 @@ export default function App() {
                       unitUI: base.unitUI,
                       costoObraUsdM2: base.costoObraUsdM2,
                       pctHonObra: base.pctHonObra,
-                      pAnte: base.pAnte || 15,
-                      pPerm: base.pPerm || 25,
-                      pEjec: base.pEjec || 25,
-                      pDir: base.pDir || 35
+                      ...etapasDeRubro(base)
                     }));
                   }}
                   className="w-full rounded-lg border border-neutral-300 px-3 py-1.5 bg-neutral-50 text-neutral-800 font-medium"
@@ -4280,76 +4443,6 @@ export default function App() {
         );
       })()}
 
-      {/* MODAL EDITAR DESCRIPCIÓN DE PROYECTO Y SECCIÓN 4 ANTES DE IMPRIMIR PDF */}
-      {modalEditarDescripOpen && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 print:hidden">
-          <div className="bg-white rounded-2xl max-w-3xl w-full max-h-[90vh] flex flex-col overflow-hidden shadow-xl text-xs">
-            <div className="flex items-center justify-between border-b px-5 py-3.5 shrink-0">
-              <h3 className="font-extrabold text-sm uppercase">
-                Revisar Descripción y Notas antes de Imprimir PDF
-              </h3>
-              <button type="button" onClick={() => setModalEditarDescripOpen(false)}>
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <div className="p-5 space-y-3 overflow-y-auto flex-1">
-              <label className="block space-y-1">
-                <span className="font-bold text-slate-700">Descripción de Proyecto:</span>
-                <textarea
-                  rows={3}
-                  value={descProyecto}
-                  onChange={(e) => setDescProyecto(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 p-2.5"
-                />
-              </label>
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-slate-700">
-                  Texto Completo Sección 4 en PDF (los títulos entre [CORCHETES] salen destacados):
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setTextoSeccion4Personalizado('')}
-                  className="px-2.5 py-1 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 font-bold"
-                >
-                  Restaurar Automático
-                </button>
-              </div>
-              <textarea
-                rows={12}
-                value={textoFinalSeccion4}
-                onChange={(e) => setTextoSeccion4Personalizado(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 p-2.5 font-mono text-[11px]"
-              />
-            </div>
-            <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3 border-t bg-neutral-50/70 shrink-0">
-              <div className="text-[11px] text-neutral-600">
-                Archivo sugerido:{' '}
-                <strong className="text-neutral-950 font-mono">
-                  {obtenerNombreArchivoPdf(false)}.pdf
-                </strong>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setModalEditarDescripOpen(false)}
-                  className="px-4 py-2 rounded-xl border border-slate-300 bg-white font-bold text-slate-700"
-                >
-                  Cerrar
-                </button>
-                <button
-                  type="button"
-                  onClick={ejecutarImpresionPdf}
-                  className="px-5 py-2 rounded-xl bg-slate-950 hover:bg-slate-800 text-white font-extrabold inline-flex items-center gap-2 shadow-sm"
-                >
-                  <Printer className="w-4 h-4" />
-                  <span>IMPRIMIR PDF</span>
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* MODAL MIS PRESUPUESTOS */}
       {modalMisPropuestasOpen && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 print:hidden">
@@ -4414,7 +4507,7 @@ export default function App() {
 
       {toast && (
         <div
-          className={`fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl text-white text-xs font-bold shadow-lg print:hidden ${
+          className={`fixed bottom-24 md:bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl text-white text-xs font-bold shadow-lg print:hidden ${
             toast.tipo === 'warn' ? 'bg-amber-600' : 'bg-slate-900'
           }`}
         >
