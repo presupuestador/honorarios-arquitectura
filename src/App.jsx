@@ -149,8 +149,9 @@ const INITIAL_GASTOS_CONFIG = {
     superficie: 100,
     tipo: 'B',
     inscripcionBromatologica: false,
-    categoria: 2,
-    personasCurso: 0
+    categoria: 3,
+    personasCurso: 0,
+    personasPrueba: 0
   }
 };
 
@@ -487,8 +488,8 @@ function calcularGastoMunicipalUYU(cfgMun, cot) {
 // de enero de 2027. Los costos van en UR y se pasan a pesos con la U.R. vigente; el certificado
 // urbanístico tiene además $ 488 + $ 203 que la Intendencia fija en pesos. Bomberos, timbres y permisos de construcción son otros gastos fijos.
 // "Habilitación y registro": UR de cada categoría y cuáles admite cada tipo
-const CATEGORIAS_HABILITACION = { 1: { nombre: 'I', ur: 8 }, 2: { nombre: 'II', ur: 15 }, 3: { nombre: 'III', ur: 25 } };
-const CATEGORIAS_POR_TIPO = { A: [1, 2], B: [2, 3] };
+const CATEGORIAS_HABILITACION = { 1: { nombre: 'I', ur: 8 }, 2: { nombre: 'II', ur: 15 }, 3: { nombre: 'III', ur: 25 }, 4: { nombre: 'IV', ur: 50 } };
+const CATEGORIAS_POR_TIPO = { A: [1, 2], B: [3, 4] };
 
 function calcularGastoComercialCanelonesUYU(cfg, cot) {
   // Más de 300 m² es siempre Tipo B (Decreto 11/020, art. 5)
@@ -501,7 +502,8 @@ function calcularGastoComercialCanelonesUYU(cfg, cot) {
     [`Habilitación de funcionamiento Tipo ${esTipoB ? 'B' : 'A'}, categoría ${nombre}`, urCategoria * ur],
     ['Certificado urbanístico', esTipoB ? 488 + 203 + ur : 0],
     ['Inscripción bromatológica', cfg.inscripcionBromatologica ? ur : 0],
-    ['Curso de manipuladores de alimentos', Math.max(0, parseNum(cfg.personasCurso)) * ur]
+    [`Curso presencial de manipuladores de alimentos (${cfg.personasCurso} pers.)`, Math.max(0, parseNum(cfg.personasCurso)) * ur],
+    [`Prueba de manipuladores de alimentos, curso por el portal (${cfg.personasPrueba} pers.)`, Math.max(0, parseNum(cfg.personasPrueba)) * 0.5 * ur]
   ].filter(([, monto]) => monto > 0);
   return {
     total: lineas.reduce((suma, [, monto]) => suma + monto, 0),
@@ -903,7 +905,11 @@ export default function App() {
     setIvaPct(prop.ivaPct ?? 22);
     setItemsCotizados(Array.isArray(prop.itemsCotizados) ? prop.itemsCotizados : []);
     setEtapasActivas(prop.etapasActivas || { e1: true, e2: true, e3: true, e4: true });
-    setGastos(prop.gastos ? { ...INITIAL_GASTOS_CONFIG, ...prop.gastos } : INITIAL_GASTOS_CONFIG);
+    setGastos({
+      ...INITIAL_GASTOS_CONFIG,
+      ...prop.gastos,
+      comercialCanelones: { ...INITIAL_GASTOS_CONFIG.comercialCanelones, ...prop.gastos?.comercialCanelones }
+    });
     const descAnterior = prop.descProyecto?.trim();
     setSegmentos(
       prop.segmentos ??
@@ -4077,12 +4083,22 @@ export default function App() {
                       </select>
                     </label>
                     <label className="space-y-1">
-                      <span className="font-bold">Personas en curso de manipuladores (1 UR c/u):</span>
+                      <span className="font-bold">Manipulación de alimentos, curso presencial (personas, 1 UR c/u):</span>
                       <input
                         type="number"
                         min="0"
                         value={gastos.comercialCanelones.personasCurso}
                         onChange={(e) => cambiarComercialCanelones({ personasCurso: parseNum(e.target.value) })}
+                        className="w-full rounded-lg border px-3 py-1.5 font-semibold"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="font-bold">Manipulación de alimentos, prueba con curso por el portal (personas, 0,50 UR c/u):</span>
+                      <input
+                        type="number"
+                        min="0"
+                        value={gastos.comercialCanelones.personasPrueba}
+                        onChange={(e) => cambiarComercialCanelones({ personasPrueba: parseNum(e.target.value) })}
                         className="w-full rounded-lg border px-3 py-1.5 font-semibold"
                       />
                     </label>
