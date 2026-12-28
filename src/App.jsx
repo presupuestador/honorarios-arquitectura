@@ -664,6 +664,7 @@ export default function App() {
 
   // Modales
   const [modalGastoActivo, setModalGastoActivo] = useState(null);
+  const [parteMunicipal, setParteMunicipal] = useState('municipal');
   const [modalNuevoRubroOpen, setModalNuevoRubroOpen] = useState(false);
   const [modalEditarRubroMatriz, setModalEditarRubroMatriz] = useState(null);
   const [modalMisPropuestasOpen, setModalMisPropuestasOpen] = useState(false);
@@ -2034,22 +2035,69 @@ export default function App() {
   const cambiarComercialCanelones = (campos) =>
     setGastos((prev) => ({ ...prev, comercialCanelones: { ...prev.comercialCanelones, ...campos } }));
 
+  // El gasto municipal tiene dos partes que se pueden sumar: el permiso y, en Canelones, la habilitación comercial
+  const partesMunicipales = [
+    {
+      key: 'municipal',
+      nombre: 'permiso',
+      labelPdf:
+        gastos.municipal.intendencia === 'CANELONES'
+          ? 'Intendencia de Canelones: permiso de construcción y regularización'
+          : `Mun. ${gastos.municipal.intendencia.slice(0, 3)}`,
+      monto: montosGastosUYU.municipal
+    },
+    {
+      key: 'comercialCanelones',
+      nombre: 'habilitación',
+      labelPdf: 'Intendencia de Canelones: habilitación comercial',
+      monto: montosGastosUYU.comercialCanelones.total
+    }
+  ];
+  const partesIncluidas = partesMunicipales.filter((p) => gastos[p.key].activo);
+  const conHabilitaciones = gastos.municipal.intendencia === 'CANELONES' || gastos.comercialCanelones.activo;
+  const soloHabilitaciones =
+    itemsCalculados.length > 0 && itemsCalculados.every((it) => it.rubro.categoria === 'HABILITACION FUNCIONAMIENTO');
+  const parteSugerida =
+    partesIncluidas[0]?.key || (conHabilitaciones && soloHabilitaciones ? 'comercialCanelones' : 'municipal');
+  const parteVisible = conHabilitaciones ? parteMunicipal : 'municipal';
+
+  const incluirGasto = (key, activo) => setGastos((prev) => ({ ...prev, [key]: { ...prev[key], activo } }));
+
   const listaGastosCards = [
-    { key: 'municipal', num: 1, label: `Mun. ${gastos.municipal.intendencia.slice(0, 3)}`, monto: montosGastosUYU.municipal },
+    {
+      key: 'municipal',
+      num: 1,
+      label: `Mun. ${gastos.municipal.intendencia.slice(0, 3)}`,
+      monto: (partesIncluidas.length ? partesIncluidas : partesMunicipales.filter((p) => p.key === parteSugerida)).reduce(
+        (suma, p) => suma + p.monto,
+        0
+      ),
+      activo: partesIncluidas.length > 0,
+      aclaracion: conHabilitaciones && partesIncluidas.map((p) => p.nombre).join(' + ')
+    },
     { key: 'bomberos', num: 2, label: 'Bomberos', monto: montosGastosUYU.bomberos },
     { key: 'bps', num: 3, label: 'BPS', monto: montosGastosUYU.bps },
     { key: 'planos', num: 4, label: 'Planos', monto: montosGastosUYU.planos },
     { key: 'timbres', num: 5, label: 'Timbres', monto: montosGastosUYU.timbres },
     { key: 'viaticos', num: 6, label: 'Viáticos', monto: montosGastosUYU.viaticos },
-    { key: 'asesores', num: 7, label: 'Asesores', monto: montosGastosUYU.asesores },
-    {
-      key: 'comercialCanelones',
-      num: 8,
-      label: 'Comercial CAN',
-      labelPdf: 'Habilitación comercial, Intendencia de Canelones',
-      monto: montosGastosUYU.comercialCanelones.total
-    }
+    { key: 'asesores', num: 7, label: 'Asesores', monto: montosGastosUYU.asesores }
+  ].map((g) => ({ activo: gastos[g.key].activo, ...g }));
+
+  const lineasGastosPdf = [
+    ...partesIncluidas.map((p) => ({ ...p, num: 1 })),
+    ...listaGastosCards.filter((g) => g.key !== 'municipal' && g.activo)
   ];
+
+  const marcarGastoCard = (key, activo) => {
+    if (key !== 'municipal') return incluirGasto(key, activo);
+    if (activo) return incluirGasto(parteSugerida, true);
+    partesMunicipales.forEach((p) => incluirGasto(p.key, false));
+  };
+
+  const abrirGasto = (key) => {
+    if (key === 'municipal') setParteMunicipal(parteSugerida);
+    setModalGastoActivo(key);
+  };
 
   return (
     <div
@@ -3076,7 +3124,7 @@ export default function App() {
           </div>
         </section>
 
-        {/* BLOQUE 4: GASTOS FIJOS COMPACTOS (8 MÓDULOS) + BOTÓN IMPRIMIR PDF */}
+        {/* BLOQUE 4: GASTOS FIJOS COMPACTOS (7 MÓDULOS) + BOTÓN IMPRIMIR PDF */}
         <section className="bg-white rounded-xl border border-neutral-200 p-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)] space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-[11px] font-bold uppercase tracking-[0.06em] text-neutral-800">
@@ -3094,9 +3142,9 @@ export default function App() {
             </span>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 text-[11px]">
             {listaGastosCards.map((g) => {
-              const activo = gastos[g.key].activo;
+              const { activo } = g;
               return (
                 <div
                   key={g.key}
@@ -3110,12 +3158,7 @@ export default function App() {
                     <input
                       type="checkbox"
                       checked={activo}
-                      onChange={(e) =>
-                        setGastos((prev) => ({
-                          ...prev,
-                          [g.key]: { ...prev[g.key], activo: e.target.checked }
-                        }))
-                      }
+                      onChange={(e) => marcarGastoCard(g.key, e.target.checked)}
                       className="rounded accent-neutral-700 shrink-0"
                     />
                     <div className="min-w-0 leading-tight">
@@ -3123,11 +3166,12 @@ export default function App() {
                       <div className={`text-[10px] font-medium truncate tabular-nums mt-0.5 ${activo ? 'text-neutral-200' : 'text-neutral-600'}`}>
                         {fmtNum(Math.round(convertirDesdeUYU(g.monto, monedaPdf, cotizaciones)))}
                       </div>
+                      {g.aclaracion && <div className="text-[10px] mt-0.5 text-neutral-300">{g.aclaracion}</div>}
                     </div>
                   </label>
                   <button
                     type="button"
-                    onClick={() => setModalGastoActivo(g.key)}
+                    onClick={() => abrirGasto(g.key)}
                     title={`Configurar ${g.label}`}
                     className={`p-1 rounded transition shrink-0 ${
                       activo
@@ -3373,28 +3417,26 @@ export default function App() {
             </div>
             <table className="w-full border-collapse mt-1">
               <tbody className="divide-y divide-slate-200">
-                {listaGastosCards
-                  .filter((g) => gastos[g.key].activo)
-                  .map((g) => (
-                    <tr key={g.key}>
-                      <td className="py-1 font-semibold">
-                        {g.num}. {g.labelPdf || g.label}
-                        {g.key === 'comercialCanelones' && (
-                          <div className="font-normal text-[10.5px] leading-snug text-slate-600">
-                            {montosGastosUYU.comercialCanelones.lineas.map(([nombre]) => nombre).join(' · ')}
-                          </div>
-                        )}
-                        {g.key === 'asesores' && detalleAsesoresPdf.length > 0 && (
-                          <span className="font-normal text-slate-600 ml-1.5">
-                            — {detalleAsesoresPdf.join(' · ')}
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-1 text-right font-bold">
-                        {formatMoneda(g.monto, monedaPdf, cotizaciones)}
-                      </td>
-                    </tr>
-                  ))}
+                {lineasGastosPdf.map((g) => (
+                  <tr key={g.key}>
+                    <td className="py-1 font-semibold">
+                      {g.num}. {g.labelPdf || g.label}
+                      {g.key === 'comercialCanelones' && (
+                        <div className="font-normal text-[10.5px] leading-snug text-slate-600">
+                          {montosGastosUYU.comercialCanelones.lineas.map(([nombre]) => nombre).join(' · ')}
+                        </div>
+                      )}
+                      {g.key === 'asesores' && detalleAsesoresPdf.length > 0 && (
+                        <span className="font-normal text-slate-600 ml-1.5">
+                          — {detalleAsesoresPdf.join(' · ')}
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-1 text-right font-bold">
+                      {formatMoneda(g.monto, monedaPdf, cotizaciones)}
+                    </td>
+                  </tr>
+                ))}
               </tbody>
               <tfoot className="border-t-2 border-slate-800">
                 <tr>
@@ -3484,21 +3526,21 @@ export default function App() {
       </div>
 
       {/* ====================================================================
-          MODALES DE CONFIGURACIÓN DE LOS 8 GASTOS FIJOS
+          MODALES DE CONFIGURACIÓN DE LOS 7 GASTOS FIJOS
       ==================================================================== */}
       {modalGastoActivo && (
         <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4 print:hidden">
           <div className="bg-white rounded-2xl max-w-2xl w-full overflow-hidden shadow-2xl border border-slate-200 max-h-[90vh] flex flex-col">
             <div className="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between">
               <h3 className="font-extrabold text-sm uppercase">
-                {modalGastoActivo === 'municipal' && '1. Liquidación Automática de Permisos por Intendencia'}
+                {modalGastoActivo === 'municipal' &&
+                  (conHabilitaciones ? '1. Gastos Municipales de Canelones' : '1. Liquidación Automática de Permisos por Intendencia')}
                 {modalGastoActivo === 'bomberos' && '2. Liquidación de Tasas de Bomberos (DNB) en U.I. + Capacitaciones'}
                 {modalGastoActivo === 'bps' && '3. Configurar Gastos BPS (Gestoría y Jornales)'}
                 {modalGastoActivo === 'planos' && '4. Configurar Impresión de Planos y Copias'}
                 {modalGastoActivo === 'timbres' && '5. Configurar Timbres Profesionales'}
                 {modalGastoActivo === 'viaticos' && '6. Configurar Viáticos de Obra / Relevamiento'}
                 {modalGastoActivo === 'asesores' && '7. Configurar Honorarios de Asesores Técnicos'}
-                {modalGastoActivo === 'comercialCanelones' && '8. Habilitación Comercial en Canelones'}
               </h3>
               <button type="button" onClick={() => setModalGastoActivo(null)} className="p-1 hover:bg-slate-800 rounded">
                 <X className="w-5 h-5" />
@@ -3506,8 +3548,41 @@ export default function App() {
             </div>
 
             <div className="p-5 space-y-4 text-xs overflow-y-auto">
-              {modalGastoActivo === 'municipal' && (
+              {modalGastoActivo === 'municipal' && conHabilitaciones && (
                 <>
+                  <div role="tablist" className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100">
+                    {[
+                      ['municipal', 'Permiso y regularización'],
+                      ['comercialCanelones', 'Habilitaciones']
+                    ].map(([key, titulo]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        role="tab"
+                        aria-selected={parteVisible === key}
+                        onClick={() => setParteMunicipal(key)}
+                        className={`px-3 py-2 rounded-lg font-bold inline-flex items-center justify-center gap-1.5 ${
+                          parteVisible === key ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-200'
+                        }`}
+                      >
+                        {gastos[key].activo && <CheckCircle2 className="w-3.5 h-3.5" />}
+                        {titulo}
+                      </button>
+                    ))}
+                  </div>
+                  <label className="flex items-center gap-2 font-bold cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={gastos[parteVisible].activo}
+                      onChange={(e) => incluirGasto(parteVisible, e.target.checked)}
+                    />
+                    Incluir en el presupuesto
+                  </label>
+                </>
+              )}
+              {modalGastoActivo === 'municipal' && parteVisible === 'municipal' && (
+                // Cambiar un dato de una pestaña la incluye en el presupuesto
+                <div className="space-y-4" onChange={() => conHabilitaciones && incluirGasto('municipal', true)}>
                   <div className="flex flex-wrap items-center gap-3 p-3 bg-slate-50 rounded-xl border">
                     <span className="font-bold text-slate-700">INTENDENCIA:</span>
                     {['CANELONES', 'MONTEVIDEO', 'MALDONADO', 'COLONIA'].map((intd) => (
@@ -3706,7 +3781,7 @@ export default function App() {
                       {montosGastosUYU.municipal.toLocaleString('es-UY', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </div>
                   </div>
-                </>
+                </div>
               )}
 
               {modalGastoActivo === 'bomberos' && (
@@ -4042,8 +4117,8 @@ export default function App() {
                 </div>
               )}
 
-              {modalGastoActivo === 'comercialCanelones' && (
-                <div className="space-y-3">
+              {modalGastoActivo === 'municipal' && parteVisible === 'comercialCanelones' && (
+                <div className="space-y-3" onChange={() => incluirGasto('comercialCanelones', true)}>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <label className="space-y-1">
                       <span className="font-bold">Superficie del local (m²):</span>
@@ -4124,8 +4199,8 @@ export default function App() {
                     </div>
                   </div>
                   <p className="text-slate-600">
-                    Costos en UR de la Intendencia de Canelones, pasados a pesos con la U.R. vigente ($ {fmtNum(cotizaciones.ur, 2)}). Bomberos, timbres
-                    y permiso de construcción no están acá: se marcan en sus propios gastos fijos.
+                    Costos en UR de la Intendencia de Canelones, pasados a pesos con la U.R. vigente ($ {fmtNum(cotizaciones.ur, 2)}). Bomberos y
+                    timbres se marcan en sus propios gastos fijos.
                   </p>
                 </div>
               )}
@@ -4142,10 +4217,8 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => {
-                  setGastos((prev) => ({
-                    ...prev,
-                    [modalGastoActivo]: { ...prev[modalGastoActivo], activo: true }
-                  }));
+                  if (modalGastoActivo !== 'municipal') incluirGasto(modalGastoActivo, true);
+                  else if (!conHabilitaciones || !partesIncluidas.length) incluirGasto(parteVisible, true);
                   setModalGastoActivo(null);
                   mostrarToast('Gasto fijo guardado y activado en el presupuesto');
                 }}
