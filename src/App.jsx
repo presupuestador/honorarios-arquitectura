@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { setDoc, deleteDoc, doc, onSnapshot, query, where, writeBatch } from 'firebase/firestore';
+import { useCotizacionesOficiales } from './cotizaciones';
 import {
   Building2,
   Plus,
@@ -83,12 +84,8 @@ function cargarSheetJs() {
 // ============================================================================
 // CATÁLOGO INICIAL DE RUBROS (BASADO EN MATRIZ_LOCAL DE TU EXCEL)
 // ============================================================================
-const INITIAL_COTIZACIONES = {
-  ui: 6.7291,
-  usdBrou: 42.7,
-  ur: 1950,
-  urCanelones: 1744.25
-};
+// U.I., dólar y U.R. se actualizan solas (ver cotizaciones.js); esta se cambia acá
+const UR_MUN_CANELONES = 1744.25;
 
 const INITIAL_DESCRIPCION_PROYECTO =
   'Se propone la intervención proyectual y técnica conforme a los rubros detallados, incluyendo los recaudos gráficos y escritos necesarios para su correcta ejecución.';
@@ -548,6 +545,12 @@ function calcularGastoBomberosUYU(cfgB, cot) {
   };
 }
 
+// Aplica las correcciones hechas sobre el valor vigente; las hechas sobre un valor anterior ya no valen
+function aplicarCorrecciones(valores, correcciones) {
+  const vigentes = Object.entries(correcciones).filter(([k, c]) => c?.oficial === valores[k]);
+  return { ...valores, ...Object.fromEntries(vigentes.map(([k, c]) => [k, c.valor])) };
+}
+
 function convertirDesdeUYU(montoUYU, moneda, cot) {
   const val = Number(montoUYU) || 0;
   if (moneda === 'USD') return val / (Number(cot.usdBrou) || 42.7);
@@ -600,7 +603,8 @@ export default function App() {
   const [vistaAdminOpen, setVistaAdminOpen] = useState(false);
 
   const [rubrosCatalogo, setRubrosCatalogo] = useState(INITIAL_RUBROS);
-  const [cotizOficiales, setCotizOficiales] = useState(INITIAL_COTIZACIONES);
+  const { oficiales: cotizPublicadas, faltan: cotizFaltan } = useCotizacionesOficiales();
+  const [cotizAdmin, setCotizAdmin] = useState({});
   const [cotizPropias, setCotizPropias] = useState({});
   const [cuentasLocales, setCuentasLocales] = useState([]);
   const [subiendoLocales, setSubiendoLocales] = useState(false);
@@ -686,11 +690,25 @@ export default function App() {
 
   const activePropIdRef = useRef(null);
 
-  // El arquitecto puede usar su propia cotización; cuando la oficial cambia, vuelve a valer la oficial
-  const cotizaciones = useMemo(() => {
-    const vigentes = Object.entries(cotizPropias).filter(([k, c]) => c?.oficial === cotizOficiales[k]);
-    return { ...cotizOficiales, ...Object.fromEntries(vigentes.map(([k, c]) => [k, c.valor])) };
-  }, [cotizOficiales, cotizPropias]);
+  // Una corrección a mano vale mientras no cambie el valor sobre el que se hizo:
+  // primero lo publicado por el INE, después lo del administrador, después lo del arquitecto.
+  const cotizOficiales = useMemo(
+    () => aplicarCorrecciones(Object.fromEntries(Object.entries(cotizPublicadas).map(([k, c]) => [k, c.valor])), cotizAdmin),
+    [cotizPublicadas, cotizAdmin]
+  );
+  const cotizaciones = useMemo(
+    () => ({ ...aplicarCorrecciones(cotizOficiales, cotizPropias), urCanelones: UR_MUN_CANELONES }),
+    [cotizOficiales, cotizPropias]
+  );
+  const fechaCotiz = (k) => (cotizaciones[k] === cotizPublicadas[k].valor ? cotizPublicadas[k].fecha : null);
+  const fechaUI = fechaCotiz('ui');
+  const etiquetaCotiz = (k) => (fechaCotiz(k) ? fmtFecha(fechaCotiz(k)).slice(0, 5) : 'a mano');
+  const tituloCotiz = (k) => {
+    const { valor, fecha, fuente } = cotizPublicadas[k];
+    const publicado = `${fuente}: $ ${fmtNum(valor, k === 'ui' ? 4 : 2)} al ${fmtFecha(fecha)}`;
+    if (cotizFaltan.includes(k)) return `No se pudo consultar hoy. Último valor del ${publicado}`;
+    return fechaCotiz(k) ? publicado : `Corregido a mano hasta que cambie el valor oficial. ${publicado}`;
+  };
 
   const mostrarToast = (msg, tipo = 'ok') => {
     setToast({ msg, tipo });
@@ -792,7 +810,7 @@ export default function App() {
                 data.rubros.map((r) => ({ ...r, detalle: r.detalle ?? DETALLE_INICIAL.get(r.id) ?? '' }))
               : INITIAL_RUBROS
           );
-          setCotizOficiales({ ...INITIAL_COTIZACIONES, ...data?.cotizaciones });
+          setCotizAdmin(data?.correccionesCotizacion || {});
         },
         errorDeLectura
       ),
@@ -993,17 +1011,18 @@ export default function App() {
     }
   };
 
-  const guardarCotizacion = async (clave, valor) => {
+  // Con el campo vacío vuelve a valer la cotización oficial
+  const guardarCotizacion = async (clave, texto) => {
+    const base = isAdminSession ? cotizPublicadas[clave].valor : cotizOficiales[clave];
+    const correccion = { valor: parseNum(texto) || base, oficial: base };
     if (!isAdminSession) {
-      await guardarEnCuenta({
-        cotizaciones: { ...cotizPropias, [clave]: { valor, oficial: cotizOficiales[clave] } }
-      });
+      await guardarEnCuenta({ cotizaciones: { ...cotizPropias, [clave]: correccion } });
       return;
     }
     try {
       await setDoc(
         refMatriz(),
-        { cotizaciones: { ...cotizOficiales, [clave]: valor }, updatedAt: new Date().toISOString() },
+        { correccionesCotizacion: { ...cotizAdmin, [clave]: correccion }, updatedAt: new Date().toISOString() },
         { merge: true }
       );
     } catch {
@@ -1423,7 +1442,7 @@ export default function App() {
           {
             id: 'pago_ajuste',
             texto: '• Para ajuste de pagos se toma como referencia la Unidad Indexada del día',
-            fijo: `(${fmtFecha(fechaPresupuesto)}) — COTIZACIÓN U.I.: $ ${cotizaciones.ui} | DÓLAR BROU: $ ${cotizaciones.usdBrou}${datosContactoCobro}`
+            fijo: `(${fmtFecha(fechaUI || fechaPresupuesto)}) — COTIZACIÓN U.I.: $ ${cotizaciones.ui} | DÓLAR BROU: $ ${cotizaciones.usdBrou}${datosContactoCobro}`
           },
           {
             id: 'pago_gastos',
@@ -2155,13 +2174,14 @@ export default function App() {
                 value={cotizaciones.ui}
                 decimals={4}
                 unit="$"
-                onChange={(val) =>
-                  guardarCotizacion('ui', parseNum(val) || 6.7291)
-                }
+                onChange={(val) => guardarCotizacion('ui', val)}
                 className="!bg-neutral-950 !border-neutral-700 !px-2 !py-0.5 w-24"
                 inputClassName="!text-white !text-[11px]"
                 unitClassName="!text-neutral-400 !text-[10px]"
               />
+              <span className={`text-[10px] ${cotizFaltan.includes('ui') ? 'text-amber-300' : 'text-neutral-400'}`} title={tituloCotiz('ui')}>
+                {etiquetaCotiz('ui')}
+              </span>
             </div>
             <span className="text-neutral-700">|</span>
             <div className="flex items-center gap-1.5">
@@ -2170,28 +2190,30 @@ export default function App() {
                 value={cotizaciones.usdBrou}
                 decimals={2}
                 unit="$"
-                onChange={(val) =>
-                  guardarCotizacion('usdBrou', parseNum(val) || 42.7)
-                }
+                onChange={(val) => guardarCotizacion('usdBrou', val)}
                 className="!bg-neutral-950 !border-neutral-700 !px-2 !py-0.5 w-20"
                 inputClassName="!text-white !text-[11px]"
                 unitClassName="!text-neutral-400 !text-[10px]"
               />
+              <span className={`text-[10px] ${cotizFaltan.includes('usdBrou') ? 'text-amber-300' : 'text-neutral-400'}`} title={tituloCotiz('usdBrou')}>
+                {etiquetaCotiz('usdBrou')}
+              </span>
             </div>
             <span className="text-neutral-700">|</span>
             <div className="flex items-center gap-1.5">
               <span className="text-neutral-200 font-semibold">U.R.</span>
               <NumericInput
                 value={cotizaciones.ur}
-                decimals={0}
+                decimals={2}
                 unit="$"
-                onChange={(val) =>
-                  guardarCotizacion('ur', parseNum(val) || 1950)
-                }
-                className="!bg-neutral-950 !border-neutral-700 !px-2 !py-0.5 w-20"
+                onChange={(val) => guardarCotizacion('ur', val)}
+                className="!bg-neutral-950 !border-neutral-700 !px-2 !py-0.5 w-24"
                 inputClassName="!text-white !text-[11px]"
                 unitClassName="!text-neutral-400 !text-[10px]"
               />
+              <span className={`text-[10px] ${cotizFaltan.includes('ur') ? 'text-amber-300' : 'text-neutral-400'}`} title={tituloCotiz('ur')}>
+                {etiquetaCotiz('ur')}
+              </span>
             </div>
           </div>
 
@@ -3217,7 +3239,8 @@ export default function App() {
           </div>
           <div className="text-right">
             <div>
-              <strong>PADRÓN:</strong> {cliente.padron || '—'} · <strong>U.I.:</strong> $ {cotizaciones.ui} |{' '}
+              <strong>PADRÓN:</strong> {cliente.padron || '—'} · <strong>U.I.:</strong> $ {cotizaciones.ui}
+              {fechaUI && ` (${fmtFecha(fechaUI)})`} |{' '}
               <strong>USD BROU:</strong> $ {cotizaciones.usdBrou}
             </div>
             {totalesHonorarios.montoEstimadoObraUSD > 0 && (
