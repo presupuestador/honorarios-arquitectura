@@ -151,9 +151,8 @@ const INITIAL_GASTOS_CONFIG = {
     superficie: 100,
     tipo: 'B',
     inscripcionBromatologica: false,
-    categoriaBromatologica: 0,
-    personasCurso: 0,
-    tasaHabilitacion: 0
+    categoria: 2,
+    personasCurso: 0
   }
 };
 
@@ -489,23 +488,28 @@ function calcularGastoMunicipalUYU(cfgMun, cot) {
 // Habilitación de funcionamiento de locales comerciales en Canelones, según Tasas, Tarifas y Precios
 // de enero de 2027. Bomberos, timbres y permisos de construcción son otros gastos fijos.
 const UR_CANELONES_2027 = 1951.01;
-const UR_CONTRALOR_BROMATOLOGICO = [0, 8, 15, 25, 50];
+// "Habilitación y registro": UR de cada categoría y cuáles admite cada tipo
+const CATEGORIAS_HABILITACION = { 1: { nombre: 'I', ur: 8 }, 2: { nombre: 'II', ur: 15 }, 3: { nombre: 'III', ur: 25 } };
+const CATEGORIAS_POR_TIPO = { A: [1, 2], B: [2, 3] };
 
 function calcularGastoComercialCanelonesUYU(cfg) {
   // Más de 300 m² es siempre Tipo B (Decreto 11/020, art. 5)
   const esTipoB = cfg.tipo === 'B' || parseNum(cfg.superficie) > 300;
   const ur = UR_CANELONES_2027;
+  const categorias = CATEGORIAS_POR_TIPO[esTipoB ? 'B' : 'A'];
+  const categoria = categorias.includes(cfg.categoria) ? cfg.categoria : categorias[0];
+  const { nombre, ur: urCategoria } = CATEGORIAS_HABILITACION[categoria];
   const lineas = [
+    [`Habilitación de funcionamiento Tipo ${esTipoB ? 'B' : 'A'}, categoría ${nombre}`, urCategoria * ur],
     ['Certificado urbanístico', esTipoB ? 488 + 203 + ur : 0],
     ['Inscripción bromatológica', cfg.inscripcionBromatologica ? ur : 0],
-    ['Contralor bromatológico', (UR_CONTRALOR_BROMATOLOGICO[cfg.categoriaBromatologica] || 0) * ur],
-    ['Curso de manipuladores de alimentos', Math.max(0, parseNum(cfg.personasCurso)) * ur],
-    ['Tasa de habilitación', Math.max(0, parseNum(cfg.tasaHabilitacion))]
+    ['Curso de manipuladores de alimentos', Math.max(0, parseNum(cfg.personasCurso)) * ur]
   ].filter(([, monto]) => monto > 0);
   return {
     total: lineas.reduce((suma, [, monto]) => suma + monto, 0),
     esTipoB,
-    faltaTasa: !(parseNum(cfg.tasaHabilitacion) > 0),
+    categoria,
+    categorias,
     lineas
   };
 }
@@ -1442,7 +1446,7 @@ export default function App() {
           {
             id: 'pago_ajuste',
             texto: '• Para ajuste de pagos se toma como referencia la Unidad Indexada del día',
-            fijo: `(${fmtFecha(fechaUI || fechaPresupuesto)}) — COTIZACIÓN U.I.: $ ${cotizaciones.ui} | DÓLAR BROU: $ ${cotizaciones.usdBrou}${datosContactoCobro}`
+            fijo: `(${fmtFecha(fechaUI || fechaPresupuesto)}) — COTIZACIÓN U.I.: $ ${fmtNum(cotizaciones.ui, 4)} | DÓLAR BROU: $ ${fmtNum(cotizaciones.usdBrou, 2)}${datosContactoCobro}`
           },
           {
             id: 'pago_gastos',
@@ -2039,8 +2043,7 @@ export default function App() {
       num: 8,
       label: 'Comercial CAN',
       labelPdf: 'Habilitación comercial, Intendencia de Canelones',
-      monto: montosGastosUYU.comercialCanelones.total,
-      parcial: montosGastosUYU.comercialCanelones.faltaTasa
+      monto: montosGastosUYU.comercialCanelones.total
     }
   ];
 
@@ -3115,7 +3118,6 @@ export default function App() {
                       <div className="font-semibold truncate">{g.num}. {g.label}</div>
                       <div className={`text-[10px] font-medium truncate tabular-nums mt-0.5 ${activo ? 'text-neutral-200' : 'text-neutral-600'}`}>
                         {fmtNum(Math.round(convertirDesdeUYU(g.monto, monedaPdf, cotizaciones)))}
-                        {g.parcial && ' parcial'}
                       </div>
                     </div>
                   </label>
@@ -3239,9 +3241,9 @@ export default function App() {
           </div>
           <div className="text-right">
             <div>
-              <strong>PADRÓN:</strong> {cliente.padron || '—'} · <strong>U.I.:</strong> $ {cotizaciones.ui}
+              <strong>PADRÓN:</strong> {cliente.padron || '—'} · <strong>U.I.:</strong> $ {fmtNum(cotizaciones.ui, 4)}
               {fechaUI && ` (${fmtFecha(fechaUI)})`} |{' '}
-              <strong>USD BROU:</strong> $ {cotizaciones.usdBrou}
+              <strong>USD BROU:</strong> $ {fmtNum(cotizaciones.usdBrou, 2)}
             </div>
             {totalesHonorarios.montoEstimadoObraUSD > 0 && (
               <div>
@@ -3376,11 +3378,6 @@ export default function App() {
                         {g.key === 'comercialCanelones' && (
                           <div className="font-normal text-[10.5px] leading-snug text-slate-600">
                             {montosGastosUYU.comercialCanelones.lineas.map(([nombre]) => nombre).join(' · ')}
-                            {g.parcial && (
-                              <div className="font-semibold text-slate-900">
-                                Importe parcial: no incluye la tasa de habilitación de funcionamiento, a liquidar por la Intendencia.
-                              </div>
-                            )}
                           </div>
                         )}
                         {g.key === 'asesores' && detalleAsesoresPdf.length > 0 && (
@@ -4068,17 +4065,17 @@ export default function App() {
                       </select>
                     </label>
                     <label className="space-y-1">
-                      <span className="font-bold">Contralor bromatológico (solo alimentos):</span>
+                      <span className="font-bold">Categoría:</span>
                       <select
-                        value={gastos.comercialCanelones.categoriaBromatologica}
-                        onChange={(e) => cambiarComercialCanelones({ categoriaBromatologica: Number(e.target.value) })}
+                        value={montosGastosUYU.comercialCanelones.categoria}
+                        onChange={(e) => cambiarComercialCanelones({ categoria: Number(e.target.value) })}
                         className="w-full rounded-lg border px-3 py-1.5 bg-white font-semibold"
                       >
-                        <option value={0}>No corresponde</option>
-                        <option value={1}>Categoría I (8 UR)</option>
-                        <option value={2}>Categoría II (15 UR)</option>
-                        <option value={3}>Categoría III (25 UR)</option>
-                        <option value={4}>Categoría IV (50 UR)</option>
+                        {montosGastosUYU.comercialCanelones.categorias.map((c) => (
+                          <option key={c} value={c}>
+                            Categoría {CATEGORIAS_HABILITACION[c].nombre} ({CATEGORIAS_HABILITACION[c].ur} UR)
+                          </option>
+                        ))}
                       </select>
                     </label>
                     <label className="space-y-1">
@@ -4099,23 +4096,7 @@ export default function App() {
                       />
                       Vende alimentos y se inscribe por primera vez (1 UR)
                     </label>
-                    <label className="space-y-1">
-                      <span className="font-bold">Tasa de habilitación de funcionamiento ($ UYU):</span>
-                      <input
-                        type="number"
-                        min="0"
-                        value={gastos.comercialCanelones.tasaHabilitacion}
-                        onChange={(e) => cambiarComercialCanelones({ tasaHabilitacion: parseNum(e.target.value) })}
-                        className="w-full rounded-lg border px-3 py-1.5 font-semibold"
-                      />
-                    </label>
                   </div>
-                  {montosGastosUYU.comercialCanelones.faltaTasa && (
-                    <p className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 font-semibold">
-                      Total parcial: falta la tasa de habilitación (art. 4 del Decreto 14/016). La Intendencia no publica el
-                      valor en su lista de tasas. Cargala arriba cuando la tengas; mientras tanto, el PDF avisa que falta.
-                    </p>
-                  )}
                   <div className="p-3 rounded-xl bg-slate-50 border space-y-1">
                     {montosGastosUYU.comercialCanelones.lineas.map(([nombre, monto]) => (
                       <div key={nombre} className="flex justify-between gap-3 text-[11px] text-slate-700">
@@ -4124,7 +4105,7 @@ export default function App() {
                       </div>
                     ))}
                     <div className="flex justify-between gap-3 text-sm font-extrabold text-slate-900">
-                      <span>TOTAL{montosGastosUYU.comercialCanelones.faltaTasa ? ' PARCIAL' : ''} ($ UYU):</span>
+                      <span>TOTAL ($ UYU):</span>
                       <span className="tabular-nums">$ {fmtNum(montosGastosUYU.comercialCanelones.total, 2)}</span>
                     </div>
                   </div>
