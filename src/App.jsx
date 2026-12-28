@@ -206,6 +206,9 @@ function fmtPct(v) {
 // Porcentaje para títulos: sin decimales cuando es entero (15 %, 12,5 %)
 const fmtPctCorto = (v) => `${parseNum(v).toLocaleString('es-UY', { maximumFractionDigits: 1 })}\u00a0%`;
 
+// Con 100 % de descuento el rubro queda en $ 0
+const limitarPct = (v) => Math.min(100, Math.max(0, parseNum(v)));
+
 const fmtFecha = (iso) => String(iso || '').replace(/^(\d{4})-(\d{2})-(\d{2})$/, '$3/$2/$1');
 
 // En el Excel los rubros de obra repiten los porcentajes por etapa dentro del texto; la hoja ya los calcula
@@ -1053,7 +1056,7 @@ export default function App() {
     }
 
     const sup = Math.max(0, parseNum(supRaw));
-    const descExtra = Math.min(90, Math.max(0, parseNum(descExtraRaw)));
+    const descExtra = limitarPct(descExtraRaw);
     const uiVal = Number(cotizaciones.ui) || 6.7291;
     const usdVal = Number(cotizaciones.usdBrou) || 42.7;
     const descM2 = calcularDescuentoAutomaticoM2(sup);
@@ -1584,7 +1587,7 @@ export default function App() {
       return;
     }
     const sup = parseNum(supInput);
-    const descExtra = parseNum(descExtraInput);
+    const descExtra = limitarPct(descExtraInput);
 
     setItemsCotizados((prev) => [
       ...prev,
@@ -2679,7 +2682,7 @@ export default function App() {
                 decimals={1}
                 unit="%"
                 placeholder="0,0"
-                onChange={(val) => setDescExtraInput(val)}
+                onChange={(val) => setDescExtraInput(val === '' ? '' : limitarPct(val))}
                 onEnter={agregarRubroALista}
                 className="mt-1"
               />
@@ -2796,7 +2799,7 @@ export default function App() {
                         {it.calc.descM2 > 0.01 ? fmtPct(it.calc.descM2) : '—'}
                       </td>
                       <td className="px-3 py-2.5 text-center font-semibold text-neutral-800 tabular-nums">
-                        {Number(it.descExtra) > 0.01 ? fmtPct(it.descExtra) : '—'}
+                        {Number(it.descExtra) > 0.01 ? fmtPct(limitarPct(it.descExtra)) : '—'}
                       </td>
                       <td className="px-3 py-2.5 text-right font-bold text-neutral-950 tabular-nums">
                         {formatMoneda(it.calc.montoUYU, monedaPdf, cotizaciones)}
@@ -3211,7 +3214,7 @@ export default function App() {
                   <td className="py-1.5 text-center text-[10px] text-slate-600">
                     {it.calc.criterioTexto}
                     {it.calc.descM2 > 0.01 ? ` (desc/m²: ${fmtPct(it.calc.descM2)})` : ''}
-                    {Number(it.descExtra) > 0.01 ? ` (desc/extra: ${fmtPct(it.descExtra)})` : ''}
+                    {Number(it.descExtra) > 0.01 ? ` (desc/extra: ${fmtPct(limitarPct(it.descExtra))})` : ''}
                   </td>
                   <td className="py-1.5 text-right font-bold">
                     {formatMoneda(it.calc.montoUYU, monedaPdf, cotizaciones)}
@@ -4014,7 +4017,7 @@ export default function App() {
                   value={modalEditarItem.descExtra}
                   decimals={1}
                   unit="%"
-                  onChange={(val) => setModalEditarItem((p) => ({ ...p, descExtra: val }))}
+                  onChange={(val) => setModalEditarItem((p) => ({ ...p, descExtra: val === '' ? '' : limitarPct(val) }))}
                 />
               </div>
               <div className="p-3 rounded-lg bg-neutral-50 border border-neutral-200/70 text-neutral-500 tabular-nums">
@@ -4038,7 +4041,7 @@ export default function App() {
                   setItemsCotizados((prev) =>
                     prev.map((x) =>
                       x.id === modalEditarItem.id
-                        ? { ...x, sup: parseNum(modalEditarItem.sup), descExtra: parseNum(modalEditarItem.descExtra) }
+                        ? { ...x, sup: parseNum(modalEditarItem.sup), descExtra: limitarPct(modalEditarItem.descExtra) }
                         : x
                     )
                   );
