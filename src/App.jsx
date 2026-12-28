@@ -84,8 +84,6 @@ function cargarSheetJs() {
 // ============================================================================
 // CATÁLOGO INICIAL DE RUBROS (BASADO EN MATRIZ_LOCAL DE TU EXCEL)
 // ============================================================================
-// U.I., dólar y U.R. se actualizan solas (ver cotizaciones.js); esta se cambia acá
-const UR_MUN_CANELONES = 1744.25;
 
 const INITIAL_DESCRIPCION_PROYECTO =
   'Se propone la intervención proyectual y técnica conforme a los rubros detallados, incluyendo los recaudos gráficos y escritos necesarios para su correcta ejecución.';
@@ -334,7 +332,7 @@ function calcularDescuentoAutomaticoM2(sup) {
 // Liquidación oficial exacta de las 4 Intendencias (Canelones, Montevideo, Maldonado, Colonia)
 function calcularGastoMunicipalUYU(cfgMun, cot) {
   const uiVal = Number(cot.ui) || 6.7291;
-  const urIMC = Number(cot.urCanelones) || 1744.25;
+  const urIMC = Number(cot.ur) || 1951.01;
   const m2PC = Math.max(0, Number(cfgMun.supObra) || 0);
   const m2Regu = Math.max(0, Number(cfgMun.supRegu) || 0);
   const m2Dem = Math.max(0, Number(cfgMun.supDemol) || 0);
@@ -486,16 +484,16 @@ function calcularGastoMunicipalUYU(cfgMun, cot) {
 }
 
 // Habilitación de funcionamiento de locales comerciales en Canelones, según Tasas, Tarifas y Precios
-// de enero de 2027. Bomberos, timbres y permisos de construcción son otros gastos fijos.
-const UR_CANELONES_2027 = 1951.01;
+// de enero de 2027. Los costos van en UR y se pasan a pesos con la U.R. vigente; el certificado
+// urbanístico tiene además $ 488 + $ 203 que la Intendencia fija en pesos. Bomberos, timbres y permisos de construcción son otros gastos fijos.
 // "Habilitación y registro": UR de cada categoría y cuáles admite cada tipo
 const CATEGORIAS_HABILITACION = { 1: { nombre: 'I', ur: 8 }, 2: { nombre: 'II', ur: 15 }, 3: { nombre: 'III', ur: 25 } };
 const CATEGORIAS_POR_TIPO = { A: [1, 2], B: [2, 3] };
 
-function calcularGastoComercialCanelonesUYU(cfg) {
+function calcularGastoComercialCanelonesUYU(cfg, cot) {
   // Más de 300 m² es siempre Tipo B (Decreto 11/020, art. 5)
   const esTipoB = cfg.tipo === 'B' || parseNum(cfg.superficie) > 300;
-  const ur = UR_CANELONES_2027;
+  const ur = Number(cot.ur) || 1951.01;
   const categorias = CATEGORIAS_POR_TIPO[esTipoB ? 'B' : 'A'];
   const categoria = categorias.includes(cfg.categoria) ? cfg.categoria : categorias[0];
   const { nombre, ur: urCategoria } = CATEGORIAS_HABILITACION[categoria];
@@ -701,7 +699,7 @@ export default function App() {
     [cotizPublicadas, cotizAdmin]
   );
   const cotizaciones = useMemo(
-    () => ({ ...aplicarCorrecciones(cotizOficiales, cotizPropias), urCanelones: UR_MUN_CANELONES }),
+    () => aplicarCorrecciones(cotizOficiales, cotizPropias),
     [cotizOficiales, cotizPropias]
   );
   const fechaCotiz = (k) => (cotizaciones[k] === cotizPublicadas[k].valor ? cotizPublicadas[k].fecha : null);
@@ -1295,7 +1293,7 @@ export default function App() {
   const montosGastosUYU = useMemo(() => {
     const mun = calcularGastoMunicipalUYU(gastos.municipal, cotizaciones);
     const dnb = calcularGastoBomberosUYU(gastos.bomberos, cotizaciones);
-    const comercialCanelones = calcularGastoComercialCanelonesUYU(gastos.comercialCanelones);
+    const comercialCanelones = calcularGastoComercialCanelonesUYU(gastos.comercialCanelones, cotizaciones);
     const bps =
       (Number(gastos.bps.mesesGestoria) || 0) * (Number(gastos.bps.costoMesGestoria) || 8500) +
       (Number(gastos.bps.jornalesEstimados) || 0) * (Number(gastos.bps.valorJornal) || 0);
@@ -4110,7 +4108,7 @@ export default function App() {
                     </div>
                   </div>
                   <p className="text-slate-600">
-                    Valores de la Intendencia de Canelones desde enero de 2027 (UR $ {fmtNum(UR_CANELONES_2027, 2)}). Bomberos, timbres
+                    Costos en UR de la Intendencia de Canelones, pasados a pesos con la U.R. vigente ($ {fmtNum(cotizaciones.ur, 2)}). Bomberos, timbres
                     y permiso de construcción no están acá: se marcan en sus propios gastos fijos.
                   </p>
                 </div>
